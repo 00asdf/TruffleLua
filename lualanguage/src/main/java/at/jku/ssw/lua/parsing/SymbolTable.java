@@ -1,0 +1,236 @@
+package at.jku.ssw.lua.parsing;
+
+import at.jku.ssw.lua.parsing.LocalVariable.LocalVariableAccessor;
+import com.oracle.truffle.api.bytecode.BytecodeLabel;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+public class SymbolTable {
+
+    private Scope cur;
+
+
+    public LocalVariableAccessor declareLocal(String name) {
+        return declareLocal(name, 0);
+    }
+
+    public LocalVariableAccessor declareLocal(String name, int attributes) {
+        var local = new LocalVariable(name, attributes);
+        cur = new VariableScope(cur, local);
+        return cur.findVar(name);
+    }
+
+    public LocalVariableAccessor findLocal(String name) {
+        return cur.findVar(name);
+    }
+
+    public boolean isInsideLoop() {
+        var c = cur;
+        while (!(c instanceof FunctionScope)) {
+            if (c instanceof BlockScope b && b.isLoop) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isEnvRedeclared() {
+        return cur.redeclaredEnv;
+    }
+
+    // =================================================================================================================
+    //   SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING
+    // =================================================================================================================
+
+    public JumpLabel resolveBreak() {
+        // this method assumes that we already verified that we are in fact in a loop
+        var c = cur;
+        while (!(cur instanceof BlockScope b && b.isLoop)) {
+            c = c.parent;
+        }
+        return b.breakLabel;
+    }
+
+    public JumpLabel resolveJump(String name) {
+        // TODO
+        throw new UnsupportedOperationException("goto is not supported yet");
+    }
+
+    public void labelNotLast() {
+        // TODO
+    }
+
+    public JumpLabel declareJumpLabel(String name) {
+        // TODO
+        throw new UnsupportedOperationException("jump labels are not supported yet");
+    }
+
+    // =================================================================================================================
+    //   SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING
+    // =================================================================================================================
+
+    public LocalVariableAccessor[] closeScope() {
+        return closeScope((List<LocalVariableAccessor>) null);
+    }
+
+    public LocalVariableAccessor[] closeScope(List<LocalVariableAccessor> functionArguments) {
+        return closeScope(functionArguments, null);
+    }
+
+    public LocalVariableAccessor[] closeScope(JumpLabel[] breakLabelBox) {
+        return closeScope(null, breakLabelBox);
+    }
+
+    public LocalVariableAccessor[] closeScope(List<LocalVariableAccessor> functionArguments, JumpLabel[] breakLabelBox) {
+        var locals = new ArrayList<LocalVariableAccessor>();
+        while (cur instanceof VariableScope varScope) {
+            // close variable
+            locals.add(varScope.accessVar());
+            cur = cur.parent;
+        }
+        if (cur instanceof FunctionScope funcScope) {
+            LocalVariableAccessor[] arguments = funcScope.accessAllArgs();
+            Collections.addAll(locals, arguments);
+            if (functionArguments != null) {
+                Collections.addAll(functionArguments, arguments);
+            }
+        } else if (breakLabelBox != null && cur instanceof BlockScope b && b.isLoop) {
+            assert breakLabelBox.length == 1 : "this is not a break label box";
+            breakLabelBox[0] = b.breakLabel;
+        }
+        cur = cur.parent;
+        return locals.toArray(LocalVariableAccessor[]::new);
+    }
+
+    public void openFunctionScope(boolean hasVarargs, String... paramNames) {
+        var parameters = new LocalVariable[paramNames.length + (hasVarargs ? 1 : 0)];
+        for (int i = 0; i < paramNames.length; i++) {
+            parameters[i] = new LocalVariable(paramNames[i], 0);
+        }
+        if (hasVarargs) {
+            parameters[parameters.length - 1] = new LocalVariable("...", 1);
+        }
+        cur = new FunctionScope(cur, hasVarargs, parameters);
+    }
+
+    public void openBlockScope() {
+        cur = new BlockScope(cur, false);
+    }
+
+    public void openLoopScope() {
+        cur = new BlockScope(cur, true);
+    }
+
+    // =================================================================================================================
+    //      SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING
+    // =================================================================================================================
+
+    private static abstract sealed class Scope {
+        final Scope parent;
+        final boolean redeclaredEnv;
+        final int localCnt;
+        final List<JumpLabel> labels;
+
+        Scope(Scope parent, boolean redeclaredEnv, int localCnt) {
+            this.parent = parent;
+            this.redeclaredEnv = redeclaredEnv;
+            this.localCnt = localCnt;
+            this.labels = new ArrayList<>();
+        }
+
+        abstract LocalVariableAccessor findVar(String name);
+
+        JumpLabel declareLabel(String name) {
+            var label = new JumpLabel();
+            labels.add(label);
+            return label;
+        }
+    }
+
+    private static final class FunctionScope extends Scope {
+        final boolean hasVarargs;
+        final LocalVariable[] parameters;
+
+        FunctionScope(Scope parent, boolean hasVarargs, LocalVariable... parameters) {
+            super(parent, parent == null ? false : parent.redeclaredEnv, parameters.length);
+            this.hasVarargs = hasVarargs;
+            this.parameters = parameters;
+        }
+
+        @Override
+        LocalVariableAccessor findVar(String name) {
+            if ("...".equals(name)) {
+                return hasVarargs ? parameters[parameters.length - 1].new LocalVariableAccessor() : null;
+            }
+            for (int i = parameters.length - 1; i >= 0; i--) {
+                var p = parameters[i];
+                if (p.name.equals(name)) {
+                    return p.new LocalVariableAccessor();
+                }
+            }
+            if (parent == null) {
+                // not found
+                return null;
+            }
+            LocalVariableAccessor accessor = parent.findVar(name);
+            if (accessor != null) {
+                // this is an up-value
+                accessor.upScopeDist++;
+                accessor.getVariable().isCaptured = true;
+            }
+            return parent != null ? parent.findVar(name) : null;
+        }
+
+        LocalVariableAccessor[] accessAllArgs() {
+            var accesses = new LocalVariableAccessor[parameters.length];
+            for (int i = 0; i < parameters.length; i++) {
+                accesses[i] = parameters[i].new LocalVariableAccessor();
+            }
+            return accesses;
+        }
+    }
+
+    private static final class BlockScope extends Scope {
+        final boolean isLoop;
+
+        JumpLabel breakLabel = new JumpLabel();
+
+        BlockScope(Scope parent, boolean isLoop) {
+            super(parent, parent.redeclaredEnv, parent.localCnt);
+            this.isLoop = isLoop;
+        }
+
+        @Override
+        LocalVariableAccessor findVar(String name) {
+            return parent.findVar(name);
+        }
+    }
+
+    private static final class VariableScope extends Scope {
+        final LocalVariable variable;
+
+        VariableScope(Scope parent, LocalVariable variable) {
+            super(parent, variable.name.equals("_ENV") ? true : parent.redeclaredEnv, parent.localCnt + 1);
+            this.variable = variable;
+        }
+
+        @Override
+        LocalVariableAccessor findVar(String name) {
+            return variable.name.equals(name) ? accessVar() : parent.findVar(name);
+        }
+
+        LocalVariableAccessor accessVar() {
+            return variable.new LocalVariableAccessor();
+        }
+    }
+
+    // =================================================================================================================
+    //     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS
+    // =================================================================================================================
+
+    public static class JumpLabel {
+        public BytecodeLabel bytecodeLabel;
+    }
+}
