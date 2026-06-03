@@ -64,12 +64,15 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
         @Override
         public void visitBlock(BlockNode blockNode) {
-            assert blockNode.isLexicalBlock() : "all non-lexical blocks should have been inlined already";
-            b.beginBlock();
+            if (blockNode.isLexicalBlock()) {
+                b.beginBlock();
+            }
             for (var statement : blockNode.statements()) {
                 statement.accept(this);
             }
-            b.endBlock();
+            if (blockNode.isLexicalBlock()) {
+                b.endBlock();
+            }
         }
 
         @Override

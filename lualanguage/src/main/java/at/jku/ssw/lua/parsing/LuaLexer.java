@@ -84,7 +84,7 @@ public class LuaLexer {
             do {
                 ib.append(cur);
                 advance();
-            } while (isIdentContination(cur));
+            } while (isIdentContinuation(cur));
             String ident = ib.toString();
             if (KEYWORDS.contains(ident)) {
                 return new Token(TokenType.valueOf(ident.toUpperCase()), pos, ident);
@@ -463,7 +463,7 @@ public class LuaLexer {
                     // next up may be a base10 number
                     consumeWhile.apply(LuaLexer::isDecDigit);
                 }
-            } else if (isIdentContination(getCurrChar.get())) {
+            } else if (isIdentContinuation(getCurrChar.get())) {
                 throw new LuaParsingException(globalStartPos, "%s is not a valid number".formatted(consumed.toString()));
             }
             // return the number
@@ -486,7 +486,7 @@ public class LuaLexer {
                 throw new LuaParsingException(globalStartPos, "%s is not a valid number".formatted(consumed.toString()));
             }
         } else { // we are done, next characters must be part of another token
-            if (isIdentContination(getCurrChar.get())) {
+            if (isIdentContinuation(getCurrChar.get())) {
                 throw new LuaParsingException(globalStartPos, "%s is not a valid number".formatted(consumed.toString()));
             }
             // return the number
@@ -505,7 +505,7 @@ public class LuaLexer {
         }
     }
 
-    private static boolean isIdentStart(char c) {
+    public static boolean isIdentStart(char c) {
         return c != CEOF && (c == '_' |
                 ((((1 << Character.UPPERCASE_LETTER) |
                         (1 << Character.LOWERCASE_LETTER) |
@@ -513,7 +513,7 @@ public class LuaLexer {
                         >> Character.getType(c)) & 1) != 0);
     }
 
-    private static boolean isIdentContination(char c) {
+    public static boolean isIdentContinuation(char c) {
         return c != CEOF && (c == '_' || Character.isLetterOrDigit(c));
     }
 

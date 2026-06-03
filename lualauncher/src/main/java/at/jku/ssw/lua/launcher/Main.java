@@ -4,72 +4,199 @@ import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaEnvFactory;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
+import at.jku.ssw.lua.parsing.LuaLexer;
+import at.jku.ssw.lua.stdlib.LGlobals;
+import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaExitException;
+import at.jku.ssw.lua.types.LuaTable;
+import com.oracle.truffle.api.RootCallTarget;
+import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.library.LibraryFactory;
+import com.oracle.truffle.api.object.DynamicObjectLibrary;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
 
 public class Main {
+
+    private static final String[] EMPTY_STRING_ARRAY = new String[0];
+
     public static void main(String[] args) {
-        String src = """
-                local myObj = {
-                    myField = "testing field"
+        List<String> toExecute = new ArrayList<>();
+        boolean interactive = false;
+        boolean printVersion = false;
+        boolean ignoreEnvVars = false;
+        int enableWarnings = Integer.MAX_VALUE; // after how many steps to turn on warnings
+        boolean executeStdIn = false;
+
+        String[] realArgs;
+
+        LuaTable luaArgs = LuaLanguage.LANG_INSTANCE.createTable();
+        DynamicObjectLibrary lib = LibraryFactory.resolve(DynamicObjectLibrary.class).getUncached(luaArgs);
+
+        if (args.length == 0) {
+            if (System.console() != null) {
+                // enter interactive mode if this is a console
+                interactive = true;
+                printVersion = true;
+            }
+            toExecute.add("");
+            realArgs = EMPTY_STRING_ARRAY;
+        } else {
+            int i;
+            argParsing:
+            for (i = 0; i < args.length; i++) {
+                String arg = args[i];
+                switch (arg) {
+                    case "-e" -> {
+                        if (i >= args.length - 1) {
+                            System.err.println("option '-e' requires a lua statement to execute");
+                            return;
+                        }
+                        if (ignoreEnvVars || !readEFromFile()) {
+                            toExecute.add(args[i + 1]);
+                        } else {
+                            try {
+                                toExecute.add(Files.readString(Path.of(args[i++])));
+                            } catch (IOException e) {
+                                System.err.println("error reading pre-execution file: " + e.getMessage());
+                                return;
+                            }
+                        }
+                    }
+                    case "-i" -> interactive = true;
+                    case "-v" -> printVersion = true;
+                    case "-E" -> {
+                        ignoreEnvVars = true;
+                        // TODO set LUA_NOENV = true in registry
+                    }
+                    case "-W" -> enableWarnings = Math.min(enableWarnings, toExecute.size() - 1);
+                    case "--" -> {
+                        break argParsing;
+                    }
+                    case "-" -> {
+                        executeStdIn = true;
+                        break argParsing;
+                    }
+                    default -> {
+                        if (arg.startsWith("-l")) {
+                            // load module
+                            int assig = arg.indexOf("=");
+                            if (assig < 0) {
+                                String mod = arg.substring(2);
+                                if (!isLuaIdent(mod)) {
+                                    System.err.println("option '-l' only allows lua identifiers");
+                                    return;
+                                }
+                                toExecute.add("%s = require '%0$s'".formatted(mod));
+                            } else {
+                                String localVar = arg.substring(assig);
+                                if (!isLuaIdent(localVar)) {
+                                    System.err.println("option '-l' only allows lua identifiers");
+                                    return;
+                                }
+                                String mod = arg.substring(assig + 1);
+                                if (!isLuaIdent(mod)) {
+                                    System.err.println("option '-l' only allows lua identifiers");
+                                    return;
+                                }
+                                toExecute.add("%s = require '%s'".formatted(localVar, mod));
+                            }
+                        } else if (arg.startsWith("-")) {
+                            System.err.println("unknown option '%s'".formatted(arg));
+                            return;
+                        } else {
+                            // this is the script
+                            break argParsing;
+                        }
+                    }
                 }
-                function myObj:theMethod(msg)
-                    print(msg, self.myField)
-                end
-                print(myObj.theMethod)
-                myObj:theMethod("contents of the field:")
-                
-                local a, b = "original a", "original b"
-                a, b = b, a
-                print("now a:", a)
-                print("now b:", b)
-                local t = {
-                    testKey = 1,
-                    "!",
+            }
+
+            // setting up script
+            int scriptAt = i;
+            // TODO stdin execution
+            if (i < args.length) {
+                try {
+                    toExecute.add(Files.readString(Path.of(args[i++])));
+                } catch (IOException e) {
+                    System.err.println("error reading script file: " + e.getMessage());
+                    return;
                 }
-                local c
-                t[5], c = a, b
-                print(t[5], c)
-                hidden = {}
-                setmetatable(t, {
-                    __newindex = function(t, k, v) hidden[k] = v end
-                })
-                t[2] = "?"
-                -- exclamation = "!"
-                local function concat(a, b)
-                    return a..b
-                end
-                local myString = "Hello World" .. t[1] .. hidden[2] .. concat(...)
-                print("This is Lua")
-                for i = 1, 9223372036854775807, 4611686018427387904 do
-                    print(i)
-                end
-                print(pcall(function() error("my error message") end))
-                print()
-                
-                function loading()
-                    load("print('nested in load')")()
-                end
-                loading()
-                
-                local metaCall = setmetatable({}, {__call = function() print("successful meta call") end})
-                metaCall()
-                
-                ;(function() end)() -- nop
-                
-                _EXT["nil"] = {
-                    test = function(self)
-                        print("found extension of nil")
-                    end
+            } else {
+                if (executeStdIn) {
+                    throw new UnsupportedOperationException("executing STDIN is not supported yet");
                 }
-                nil:test()
-                
-                print("format test '%s'":format("haha"))
-                
-                return myString
-                """;
-        var parser = new LuaBytecodeParser(src, LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv());
-        var rootNode = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, parser).getNode(0);
-        Object result = rootNode.getCallTarget().call((Object) new Object[]{" and more", ", maybe"});
-        System.out.println(result);
+                toExecute.add("");
+            }
+            realArgs = new String[args.length - i];
+            System.arraycopy(args, i, realArgs, 0, realArgs.length);
+            for (int j = 0; j < args.length; j++) {
+                luaArgs.writeHashEntry((long) j - scriptAt, args[j], lib);
+            }
+        }
+
+        // execute the stuff
+        if (printVersion) {
+            String javaVersion = System.getProperty("java.vendor.version");
+            if (javaVersion == null) {
+                javaVersion = System.getProperty("java.vm.name") + " " + System.getProperty("java.vm.version");
+            }
+            System.out.println("TruffleLua " + LuaLanguage.VERSION + " running on\n" + javaVersion);
+        }
+        LuaTable _ENV = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
+        _ENV.writeHashEntry("arg", luaArgs, lib);
+        for (int i = 0; i < toExecute.size(); i++) {
+            if (enableWarnings < i) {
+                // TODO turn on warnings
+            }
+            // TODO use truffle properly lol
+            RootCallTarget callTarget = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT,
+                    new LuaBytecodeParser(toExecute.get(i), _ENV)).getNode(0).getCallTarget();
+            try {
+                // only pass the arguments to the script
+                callTarget.call(i < toExecute.size() - 1 ? EMPTY_STRING_ARRAY : args);
+            } catch (LuaExitException exit) {
+                // this is a normal exit, we quit executing
+                System.exit((int) exit.status);
+            } catch (LuaError error) {
+                // TODO conform to -W
+                System.err.println("%s\n%s".formatted(
+                        LGlobals.tostring(error.msg),
+                        TruffleStackTrace.getStackTrace(new LuaError(null)).stream()
+                                .map(e -> e.toString())
+                                .collect(Collectors.joining("\n"))));
+            }
+        }
+
+        // TODO interactive execution (somehow hook into the parser to parse statements incrementally
+        if (interactive) {
+            throw new UnsupportedOperationException("interactive execution is not yet supported");
+        }
+    }
+
+    private static boolean isLuaIdent(String ident) {
+        if (ident.length() < 1 || !LuaLexer.isIdentStart(ident.charAt(0))) {
+            return false;
+        }
+        for (int i = 1; i < ident.length(); i++) {
+            if (!LuaLexer.isIdentContinuation(ident.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean readEFromFile() {
+        String asFile = System.getenv("LUA_INIT_5_4");
+        if (asFile == null) {
+            asFile = System.getenv("LUA_INIT");
+        }
+        return "@filename".equals(asFile);
     }
 }

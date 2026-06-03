@@ -9,6 +9,7 @@ public class LuaLanguage extends TruffleLanguage<Object> {
 
     public static final LanguageReference<LuaLanguage> REF = LanguageReference.create(LuaLanguage.class);
     public static final String ID = "lua";
+    public static final String VERSION = "0.0.1-alpha";
 
     private final Shape initialTableShape;
 

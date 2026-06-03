@@ -22,10 +22,7 @@ import com.oracle.truffle.api.object.DynamicObjectLibrary;
 
 import java.util.Arrays;
 import java.util.Objects;
-import java.util.function.BiFunction;
-import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Supplier;
+import java.util.function.*;
 
 import static at.jku.ssw.lua.utils.Singletons.EMPTY_OBJ_ARRAY_SINGLETON;
 
@@ -47,11 +44,12 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         super(language, frameDescriptor);
     }
 
-    public void setConstants(int argCnt, boolean hasParamsArg, Object env) {
+    public LuaBytecodeRootNode setConstants(int argCnt, boolean hasParamsArg, Object env) {
         CompilerDirectives.transferToInterpreterAndInvalidate();
         this.argCnt = argCnt;
         this.hasParamsArg = hasParamsArg;
         this.env = env;
+        return this;
     }
 
     public int getArgCnt() {
@@ -1626,34 +1624,53 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
      * Builtin operations
      */
     @Operation
+    @ConstantOperand(name = "func", type = Supplier.class)
     public static final class BuiltinSupplier {
         @Specialization
-        public static Object doCall(Object func) {
-            return ((Supplier<? extends Objects>) func).get();
+        @SuppressWarnings("unchecked")
+        public static Object doCall(Supplier<?> func) {
+            return ((Supplier<Object>) func).get();
         }
     }
 
     @Operation
+    @ConstantOperand(name = "func", type = Function.class)
     public static final class BuiltinFunction {
         @Specialization
-        public static Object doCall(Object func, Object arg0) {
-            return ((Function<Object, ? extends Objects>) func).apply(arg0);
+        @SuppressWarnings("unchecked")
+        public static Object doCall(Function<?, ?> func, Object arg0) {
+            return ((Function<Object, Object>) func).apply(arg0);
         }
     }
 
     @Operation
+    @ConstantOperand(name = "func", type = BiFunction.class)
     public static final class BuiltinBiFunction {
         @Specialization
-        public static Object doCall(Object func, Object arg0, Object arg1) {
-            return ((BiFunction<Object, Object, ? extends Objects>) func).apply(arg0, arg1);
+        @SuppressWarnings("unchecked")
+        public static Object doCall(BiFunction<?, ?, ?> func, Object arg0, Object arg1) {
+            return ((BiFunction<Object, Object, Object>) func).apply(arg0, arg1);
         }
     }
 
     @Operation
+    @ConstantOperand(name = "func", type = Consumer.class)
     public static final class BuiltinConsumer {
         @Specialization
-        public static Object doCall(Object func, Object arg0) {
+        @SuppressWarnings("unchecked")
+        public static Object doCall(Consumer<?> func, Object arg0) {
             ((Consumer<Object>) func).accept(arg0);
+            return null;
+        }
+    }
+
+    @Operation
+    @ConstantOperand(name = "func", type = BiConsumer.class)
+    public static final class BuiltinBiConsumer {
+        @Specialization
+        @SuppressWarnings("unchecked")
+        public static Object doCall(BiConsumer<?, ?> func, Object arg0, Object arg1) {
+            ((BiConsumer<Object, Object>) func).accept(arg0, arg1);
             return null;
         }
     }

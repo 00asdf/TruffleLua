@@ -2,6 +2,7 @@ package at.jku.ssw.lua.stdlib;
 
 import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
+import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaMetaObject;
@@ -12,6 +13,9 @@ import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -129,6 +133,7 @@ public class LGlobals {
         throw new LuaError(msg);
     }
 
+    // TODO add chunkname and mode
     public static LuaBytecodeRootNode load(Object code, Object env) {
         if (!(code instanceof String s)) {
             throw new LuaError("bad argument #1 to 'load' (string expected, got %s)".formatted(luaTypeOf(code)));
@@ -172,5 +177,73 @@ public class LGlobals {
                     : false;
             case null, default -> x == y;
         };
+    }
+
+    // TODO use loadfile instead
+    public static LuaBytecodeRootNode dofile() {
+        // take the env of the calling function
+        final Object upEnv;
+        List<TruffleStackTraceElement> luaTrace = TruffleStackTrace.getStackTrace(new LuaError(null));
+        if (luaTrace.size() > 1 && luaTrace.get(luaTrace.size() - 2).getTarget().getRootNode() instanceof LuaBytecodeRootNode caller) {
+            upEnv = caller.getEnv();
+        } else {
+            upEnv = null;
+        }
+        return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            b.beginReturn(); // return load(READFILE(filename))()
+            b.beginFunctionCall();
+            b.beginBuiltinFunction(code -> load(code, upEnv));
+            b.beginBuiltinFunction(filename -> {
+                if (!(filename instanceof String s)) {
+                    // TODO execute stdin if no filename
+                    throw new LuaError("bad argument #1 to 'assert' (String expected, got '%s')".formatted(luaTypeOf(filename)));
+                }
+                try {
+                    return Files.readString(Path.of(s));
+                } catch (IOException e) {
+                    throw new LuaError("error reading file '%s'".formatted(s));
+                }
+            });
+            b.emitLoadArgument(0);
+            b.endBuiltinFunction();
+            b.endBuiltinFunction();
+            b.endFunctionCall();
+            b.endReturn();
+            b.endRoot().setConstants(1, false, upEnv);
+        }).getNode(0);
+    }
+
+    public static LuaBytecodeRootNode require(LuaTable env, LuaLanguage lang, DynamicObjectLibrary lib) {
+        LuaTable customEnv = lang.createTable();
+        customEnv.writeHashEntry("loaded", ((LuaTable) env.readHashValue("package", lib)).readHashValue("loaded", lib), lib);
+        customEnv.writeHashEntry("searchers", ((LuaTable) env.readHashValue("package", lib)).readHashValue("searchers", lib), lib);
+        customEnv.writeHashEntry("pairs", env.readHashValue("pairs", lib), lib);
+        // TODO for-loop
+        return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("""
+                local function internalRequire(modname)
+                    local pkg = loaded[modname]
+                    if pkg ~= nil then
+                        return pkg
+                    end
+                    -- TODO change this to a propper for loop
+                    -- for idx, searchFunc in pairs(searchers) do
+                    --     local loader, ldrData = searchFunc()
+                    for i = 1, 2 do
+                        local loader, ldrData = searchers[i]()
+                        if loader ~= nil then
+                            pkg = loader(modname, ldrData)
+                            if pkg == nil then
+                                loaded[modname] = true
+                                return true
+                            else
+                                loaded[modname] = pkg
+                                return pkg
+                            end
+                        end
+                    end
+                    error("could not find module "..modname)
+                end
+                """, customEnv)).getNode(1);
     }
 }

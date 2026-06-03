@@ -318,7 +318,7 @@ public final class LuaParser {
                                                     new BinaryOperationNode(_pos, LE,
                                                             new LocalAccessNode(_pos, _upperBound),
                                                             new LocalAccessNode(_pos, _internalControl)))),
-                                    new BlockNode(_pos, false,
+                                    new BlockNode(_pos, true,
                                             new LocalDeclarationNode(ctrlToken.pos(), actualCtrlVar),
                                             new AssignmentNode(ctrlToken.pos(), new LocalAccessNode(ctrlToken.pos(), actualCtrlVar), new LocalAccessNode(ctrlToken.pos(), _internalControl)),
                                             new BlockNode(bpos, true, body),
@@ -366,8 +366,10 @@ public final class LuaParser {
                         end
                      */
 
+                    var inLoopDeclarations = new LocalDeclarationNode[loopVars.length];
                     var inLoopSetupAccesses = new LocalAccessNode[loopVars.length];
                     for (int i = 0; i < inLoopSetupAccesses.length; i++) {
+                        inLoopDeclarations[i] = new LocalDeclarationNode(innerSetupPos, loopVars[i]);
                         inLoopSetupAccesses[i] = new LocalAccessNode(innerSetupPos, loopVars[i]);
                     }
                     LocalAccessNode externalControl = inLoopSetupAccesses[0];
@@ -388,9 +390,12 @@ public final class LuaParser {
                                     initials),
                             new WhileNode(_pos,
                                     ConstantNode.ofBoolean(_pos, true),
-                                    new BlockNode(innerSetupPos, false,
+                                    new BlockNode(innerSetupPos, true,
+                                            // TODO missing declarations here
+                                            new BlockNode(innerSetupPos, false,
+                                                    inLoopDeclarations),
                                             new AssignmentNode(innerSetupPos,
-                                                    (AST[]) inLoopSetupAccesses,
+                                                    inLoopSetupAccesses,
                                                     new AST[]{new FunctionCallNode(innerSetupPos,
                                                             new LocalAccessNode(innerSetupPos, itrFunc),
                                                             new LocalAccessNode(innerSetupPos, state),

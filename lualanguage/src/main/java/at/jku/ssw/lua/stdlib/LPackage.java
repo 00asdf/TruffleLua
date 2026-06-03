@@ -1,0 +1,155 @@
+package at.jku.ssw.lua.stdlib;
+
+import at.jku.ssw.lua.LuaBytecodeRootNode;
+import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
+import at.jku.ssw.lua.LuaLanguage;
+import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaTable;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.bytecode.BytecodeLocal;
+import com.oracle.truffle.api.object.DynamicObjectLibrary;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.NoSuchElementException;
+
+import static at.jku.ssw.lua.LuaBytecodeRootNode.luaTypeOf;
+
+public class LPackage {
+
+    public static Object[] searchpath(Object name, Object path, Object sep, Object rep) {
+        if (!(name instanceof String sname)) {
+            throw new LuaError("bad argument #1 to 'searchpath' (string expected, got %s)".formatted(luaTypeOf(name)));
+        }
+        if (!(path instanceof String spath)) {
+            throw new LuaError("bad argument #2 to 'searchpath' (string expected, got %s)".formatted(luaTypeOf(path)));
+        }
+        if (sep == null) {
+            sep = ".";
+        }
+        if (!(sep instanceof String ssep)) {
+            throw new LuaError("bad argument #3 to 'searchpath' (string or nil expected, got %s)".formatted(luaTypeOf(name)));
+        }
+        if (rep == null) {
+            rep = File.pathSeparator;
+        }
+        if (!(rep instanceof String srep)) {
+            throw new LuaError("bad argument #4 to 'searchpath' (string or nil expected, got %s)".formatted(luaTypeOf(name)));
+        }
+        sname = sname.replace(ssep, srep);
+        var tried = new ArrayList<String>();
+        for (var template : splitLiterally(spath, ";")) {
+            String attempt = template.replace("?", sname);
+            // TODO figure out how TruffleFiles work
+            if (Files.isReadable(Path.of(attempt))) {
+                return new Object[]{attempt};
+            } else {
+                tried.add(attempt);
+            }
+        }
+        return new Object[]{
+                null,
+                String.join("\n\t", tried)
+        };
+
+    }
+
+    public static LuaTable searchers(LuaTable env, LuaLanguage lang, DynamicObjectLibrary lib) {
+        LuaTable srch = lang.createTable();
+        LuaTable packageTbl = (LuaTable) env.readHashValue("package", lib);
+
+        Object preloadTbl = packageTbl.readHashValue("preload", lib);
+        srch.writeHashEntry(1L, LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            b.beginReturn(); // return package.preload[modname]
+            b.beginIndexedAccess(true);
+            b.emitLoadConstant(preloadTbl);
+            b.emitLoadArgument(0);
+            b.endIndexedAccess();
+            b.endReturn();
+            b.endRoot();
+        }).getNode(0).setConstants(1, false, null), lib);
+
+        Object searchPath = packageTbl.readHashValue("searchpath", lib);
+        Object doFile = env.readHashValue("dofile", lib);
+        srch.writeHashEntry(2L, LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            BytecodeLocal target = b.createLocal();
+            b.beginStoreLocal(target); // local target = package.searchpath(modname, package.path)
+            b.beginAdjustToOneValue();
+            b.beginFunctionCall();
+            b.emitLoadConstant(searchPath);
+            b.emitLoadArgument(0);
+            b.beginIndexedAccess(true);
+            b.emitLoadConstant(packageTbl);
+            b.emitLoadConstant("path");
+            b.endIndexedAccess();
+            b.endFunctionCall();
+            b.endAdjustToOneValue();
+            b.endStoreLocal();
+
+            b.beginIfThen(); // if target == nil then return end
+            b.beginToBoolean();
+            b.beginEquals();
+            b.emitLoadLocal(target);
+            b.emitLoadNull();
+            b.endEquals();
+            b.endToBoolean();
+            b.beginReturn();
+            b.emitLoadNull();
+            b.endReturn();
+            b.endIfThen();
+
+            b.beginRoot(); // function loader(modname, fileName) return dofile(filename) end
+            b.beginReturn();
+            b.beginFunctionCall();
+            b.emitLoadConstant(doFile);
+            b.emitLoadArgument(1);
+            b.endFunctionCall();
+            b.endReturn();
+            LuaBytecodeRootNode loader = b.endRoot().setConstants(2, false, env);
+
+            b.beginReturn(); // return loader, target
+            b.beginPackAsMultivalue();
+            b.emitLoadConstant(loader);
+            b.emitLoadLocal(target);
+            b.endPackAsMultivalue();
+            b.endReturn();
+        }).getNode(0).setConstants(1, false, env), lib);
+
+        return srch;
+    }
+
+    private static Iterable<String> splitLiterally(String text, String separator) {
+        return () -> new Iterator<>() {
+            int last = 0;
+
+            @Override
+            public boolean hasNext() {
+                return last < text.length();
+            }
+
+            @Override
+            public String next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
+                int idx = text.indexOf(separator, last);
+                String res;
+                if (idx < 0) {
+                    // return the rest
+                    res = text.substring(last, text.length());
+                    last = text.length();
+                } else {
+                    // return up to the separator
+                    res = text.substring(last, idx);
+                    last = idx + separator.length();
+                }
+                return res;
+            }
+        };
+    }
+}
