@@ -1,11 +1,13 @@
 package at.jku.ssw.lua.launcher;
 
+import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaEnvFactory;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.parsing.LuaLexer;
 import at.jku.ssw.lua.stdlib.LGlobals;
+import at.jku.ssw.lua.stdlib.LPackage;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaExitException;
 import at.jku.ssw.lua.types.LuaTable;
@@ -15,6 +17,7 @@ import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.library.LibraryFactory;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,6 +28,7 @@ import java.util.stream.Collectors;
 public class Main {
 
     private static final String[] EMPTY_STRING_ARRAY = new String[0];
+    private static final String DOUBLE_PATH_SEP = File.pathSeparator + File.pathSeparator;
 
     public static void main(String[] args) {
         List<String> toExecute = new ArrayList<>();
@@ -141,7 +145,7 @@ public class Main {
             }
         }
 
-        // execute the stuff
+        // prep the execution state
         if (printVersion) {
             String javaVersion = System.getProperty("java.vendor.version");
             if (javaVersion == null) {
@@ -149,7 +153,22 @@ public class Main {
             }
             System.out.println("TruffleLua " + LuaLanguage.VERSION + " running on\n" + javaVersion);
         }
-        LuaTable _ENV = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
+        String luaPath;
+        if (!ignoreEnvVars) {
+            luaPath = System.getenv("LUA_PATH_5_4");
+            if (luaPath == null) {
+                luaPath = System.getenv("LUA_PATH");
+            }
+            if (luaPath == null) {
+                luaPath = DOUBLE_PATH_SEP;
+            }
+            luaPath = luaPath.replace(DOUBLE_PATH_SEP, LPackage.DEFAULT_PATH);
+        } else {
+            luaPath = LPackage.DEFAULT_PATH;
+        }
+        LuaTable _ENV = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).path(luaPath).createEnv();
+
+        // execute the stuff
         _ENV.writeHashEntry("arg", luaArgs, lib);
         for (int i = 0; i < toExecute.size(); i++) {
             if (enableWarnings < i) {
@@ -160,17 +179,16 @@ public class Main {
                     new LuaBytecodeParser(toExecute.get(i), _ENV)).getNode(0).getCallTarget();
             try {
                 // only pass the arguments to the script
-                callTarget.call(i < toExecute.size() - 1 ? EMPTY_STRING_ARRAY : args);
+                callTarget.call((Object) (i < toExecute.size() - 1 ? EMPTY_STRING_ARRAY : realArgs));
             } catch (LuaExitException exit) {
                 // this is a normal exit, we quit executing
                 System.exit((int) exit.status);
             } catch (LuaError error) {
                 // TODO conform to -W
+                // TODO prettify stacktrace
                 System.err.println("%s\n%s".formatted(
                         LGlobals.tostring(error.msg),
-                        TruffleStackTrace.getStackTrace(new LuaError(null)).stream()
-                                .map(e -> e.toString())
-                                .collect(Collectors.joining("\n"))));
+                        semiNiceTruffleStackFormat(error)));
             }
         }
 
@@ -198,5 +216,11 @@ public class Main {
             asFile = System.getenv("LUA_INIT");
         }
         return "@filename".equals(asFile);
+    }
+
+    public static String semiNiceTruffleStackFormat(LuaError error) {
+        return TruffleStackTrace.getStackTrace(error).stream()
+                .map(e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + " := " + e)
+                .collect(Collectors.joining("\n"));
     }
 }

@@ -188,6 +188,13 @@ public class LString {
         }
     }
 
+    public static String lower(Object str) {
+        if (!(str instanceof String s)) {
+            throw new LuaError("bad argument #1 to 'lower' (string expected, got %s)".formatted(luaTypeOf(str)));
+        }
+        return s.toLowerCase();
+    }
+
     private static String smartReplace(String text, Pattern pattern, Function<Matcher, String> match) {
         int lastIndex = 0;
         StringBuilder output = new StringBuilder();

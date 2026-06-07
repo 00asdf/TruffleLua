@@ -1,4 +1,4 @@
-package at.ssw.lua.launcher;
+package at.jku.ssw.lua.launcher;
 
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaEnvFactory;
@@ -70,6 +70,9 @@ public class Playground {
                 nil:test()
                 
                 print("format test '%s'":format("haha"))
+                
+                local multival1, multival2 = (function() return "ha 1", "ha 2" end)()
+                print(multival1, multival2)
                 
                 return myString
                 """;

@@ -14,11 +14,30 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.NoSuchElementException;
 
 import static at.jku.ssw.lua.LuaBytecodeRootNode.luaTypeOf;
 
 public class LPackage {
+
+    public static final String DEFAULT_PATH = ("" +
+            "/usr/local/share/lua/5.4/?.lua%1$s" +
+            "/usr/local/share/lua/5.4/?/init.lua%1$s" +
+            "/usr/local/lib/lua/5.4/?.lua%1$s" +
+            "/usr/local/lib/lua/5.4/?/init.lua%1$s" +
+            "./?.lua%1$s" +
+            "./?/init.lua").formatted(File.pathSeparator);
+
+    public static String config() {
+        return String.join("\n", List.of(
+                File.separator,
+                File.pathSeparator,
+                "?",
+                "!",
+                "-"
+        ));
+    }
 
     public static Object[] searchpath(Object name, Object path, Object sep, Object rep) {
         if (!(name instanceof String sname)) {
@@ -41,7 +60,10 @@ public class LPackage {
         }
         sname = sname.replace(ssep, srep);
         var tried = new ArrayList<String>();
-        for (var template : splitLiterally(spath, ";")) {
+        for (var template : splitLiterally(spath, File.pathSeparator)) {
+            if (template.isBlank()) {
+                continue;
+            }
             String attempt = template.replace("?", sname);
             // TODO figure out how TruffleFiles work
             if (Files.isReadable(Path.of(attempt))) {
@@ -57,9 +79,8 @@ public class LPackage {
 
     }
 
-    public static LuaTable searchers(LuaTable env, LuaLanguage lang, DynamicObjectLibrary lib) {
+    public static LuaTable searchers(LuaTable env, LuaTable packageTbl, LuaLanguage lang, DynamicObjectLibrary lib) {
         LuaTable srch = lang.createTable();
-        LuaTable packageTbl = (LuaTable) env.readHashValue("package", lib);
 
         Object preloadTbl = packageTbl.readHashValue("preload", lib);
         srch.writeHashEntry(1L, LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
@@ -70,11 +91,12 @@ public class LPackage {
             b.emitLoadArgument(0);
             b.endIndexedAccess();
             b.endReturn();
-            b.endRoot();
-        }).getNode(0).setConstants(1, false, null), lib);
+            b.endRoot().setConstants(1, false, null, "package.searchers[1]");
+        }).getNode(0), lib);
 
         Object searchPath = packageTbl.readHashValue("searchpath", lib);
         Object doFile = env.readHashValue("dofile", lib);
+
         srch.writeHashEntry(2L, LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             BytecodeLocal target = b.createLocal();
@@ -110,7 +132,7 @@ public class LPackage {
             b.emitLoadArgument(1);
             b.endFunctionCall();
             b.endReturn();
-            LuaBytecodeRootNode loader = b.endRoot().setConstants(2, false, env);
+            LuaBytecodeRootNode loader = b.endRoot().setConstants(2, false, env, "package.searchers[2].$loader");
 
             b.beginReturn(); // return loader, target
             b.beginPackAsMultivalue();
@@ -118,7 +140,9 @@ public class LPackage {
             b.emitLoadLocal(target);
             b.endPackAsMultivalue();
             b.endReturn();
-        }).getNode(0).setConstants(1, false, env), lib);
+
+            b.endRoot().setConstants(1, false, env, "package.searchers[2]");
+        }).getNode(0), lib);
 
         return srch;
     }

@@ -52,7 +52,7 @@ public class LGlobals {
             b.endReturn();
             b.endBlock();
             b.endTryCatch();
-            b.endRoot().setConstants(2, true, env);
+            b.endRoot().setConstants(2, true, env, "pcall");
         }).getNode(0);
     }
 
@@ -63,7 +63,7 @@ public class LGlobals {
             b.emitLoadArgument(0);
             b.emitLoadArgument(1);
             b.endRawTableAccess();
-            b.endRoot().setConstants(2, false, env);
+            b.endRoot().setConstants(2, false, env, "rawget");
         }).getNode(0);
     }
 
@@ -75,7 +75,7 @@ public class LGlobals {
             b.emitLoadArgument(1);
             b.emitLoadArgument(2);
             b.endRawTableStore();
-            b.endRoot().setConstants(3, false, env);
+            b.endRoot().setConstants(3, false, env, "rawset");
         }).getNode(0);
     }
 
@@ -147,7 +147,7 @@ public class LGlobals {
         }
         // TODO get up-env on null
         LuaBytecodeRootNode chunk = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(s, env)).getNode(0);
-        chunk.setConstants(1, true, env);
+        chunk.setConstants(1, true, env, "load");
         return chunk;
     }
 
@@ -197,7 +197,7 @@ public class LGlobals {
             b.beginBuiltinFunction(filename -> {
                 if (!(filename instanceof String s)) {
                     // TODO execute stdin if no filename
-                    throw new LuaError("bad argument #1 to 'assert' (String expected, got '%s')".formatted(luaTypeOf(filename)));
+                    throw new LuaError("bad argument #1 to 'dofile' (String expected, got '%s')".formatted(luaTypeOf(filename)));
                 }
                 try {
                     return Files.readString(Path.of(s));
@@ -210,7 +210,7 @@ public class LGlobals {
             b.endBuiltinFunction();
             b.endFunctionCall();
             b.endReturn();
-            b.endRoot().setConstants(1, false, upEnv);
+            b.endRoot().setConstants(1, false, upEnv, "dofile");
         }).getNode(0);
     }
 
@@ -219,6 +219,7 @@ public class LGlobals {
         customEnv.writeHashEntry("loaded", ((LuaTable) env.readHashValue("package", lib)).readHashValue("loaded", lib), lib);
         customEnv.writeHashEntry("searchers", ((LuaTable) env.readHashValue("package", lib)).readHashValue("searchers", lib), lib);
         customEnv.writeHashEntry("pairs", env.readHashValue("pairs", lib), lib);
+        customEnv.writeHashEntry("print", env.readHashValue("print", lib), lib);
         // TODO for-loop
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("""
                 local function internalRequire(modname)
@@ -230,7 +231,7 @@ public class LGlobals {
                     -- for idx, searchFunc in pairs(searchers) do
                     --     local loader, ldrData = searchFunc()
                     for i = 1, 2 do
-                        local loader, ldrData = searchers[i]()
+                        local loader, ldrData = searchers[i](modname)
                         if loader ~= nil then
                             pkg = loader(modname, ldrData)
                             if pkg == nil then
@@ -244,6 +245,6 @@ public class LGlobals {
                     end
                     error("could not find module "..modname)
                 end
-                """, customEnv)).getNode(1);
+                """, customEnv)).getNode(1).setConstants(1, false, customEnv, "require");
     }
 }

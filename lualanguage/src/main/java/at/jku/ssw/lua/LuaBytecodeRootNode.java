@@ -2,10 +2,12 @@ package at.jku.ssw.lua;
 
 import at.jku.ssw.lua.parsing.LuaLexer;
 import at.jku.ssw.lua.parsing.LuaParsingException;
+import at.jku.ssw.lua.stdlib.LGlobals;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaMetaObject;
 import at.jku.ssw.lua.types.LuaOverflowException;
 import at.jku.ssw.lua.types.LuaTable;
+import at.jku.ssw.lua.utils.QuadFunction;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -40,15 +42,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @CompilationFinal
     private Object env;
 
+    @CompilationFinal
+    private String internalName;
+
     protected LuaBytecodeRootNode(LuaLanguage language, FrameDescriptor frameDescriptor) {
         super(language, frameDescriptor);
     }
 
-    public LuaBytecodeRootNode setConstants(int argCnt, boolean hasParamsArg, Object env) {
+    public LuaBytecodeRootNode setConstants(int argCnt, boolean hasParamsArg, Object env, String internalName) {
         CompilerDirectives.transferToInterpreterAndInvalidate();
         this.argCnt = argCnt;
         this.hasParamsArg = hasParamsArg;
         this.env = env;
+        this.internalName = internalName;
         return this;
     }
 
@@ -62,6 +68,10 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
     public Object getEnv() {
         return env;
+    }
+
+    public String getInternalName() {
+        return internalName;
     }
 
     @Operation
@@ -385,6 +395,29 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         public static Object getErrObj(LuaError err) {
             return err.msg;
+        }
+    }
+
+    @Operation
+    public static final class CheckClosable {
+        @Specialization(guards = "!value")
+        public static boolean doFalse(boolean value) {
+            return false;
+        }
+
+        @Specialization(guards = "value == null")
+        public static Object doNil(Object value) {
+            return null;
+        }
+
+        @Specialization
+        public static LuaMetaObject doCheck(LuaMetaObject metaObject, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            LuaTable mtbl = metaObject.getMetatable();
+            if (mtbl != null && lib.containsKey(mtbl, "__close")) {
+                return metaObject;
+            }
+            throw new LuaError("trying to assign non-closable object '%s' to a closable local"
+                    .formatted(LGlobals.tostring(metaObject)));
         }
     }
 
@@ -1270,6 +1303,26 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
     }
 
+    // TODO this is just a shitty quick and dirty implementation
+    @Operation
+    public static final class Len {
+        @Specialization
+        public static long doTable(LuaTable tbl,
+                                   @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            return tbl.luaLength(lib);
+        }
+
+        @Specialization
+        public static long doString(String s) {
+            return s.length();
+        }
+
+        @Fallback
+        public static long doError(Object obj) {
+            throw new LuaError("cannot calculate length of a '%s' value".formatted(luaTypeOf(obj)));
+        }
+    }
+
     /*
      * Table operations
      */
@@ -1650,6 +1703,16 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @SuppressWarnings("unchecked")
         public static Object doCall(BiFunction<?, ?, ?> func, Object arg0, Object arg1) {
             return ((BiFunction<Object, Object, Object>) func).apply(arg0, arg1);
+        }
+    }
+
+    @Operation
+    @ConstantOperand(name = "func", type = QuadFunction.class)
+    public static final class BuiltinQuadFunction {
+        @Specialization
+        @SuppressWarnings("unchecked")
+        public static Object doCall(QuadFunction<?, ?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2, Object arg3) {
+            return ((QuadFunction<Object, Object, Object, Object, Object>) func).apply(arg0, arg1, arg2, arg3);
         }
     }
 

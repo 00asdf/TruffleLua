@@ -8,6 +8,8 @@ import com.oracle.truffle.api.library.ExportMessage;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 import com.oracle.truffle.api.object.Shape;
 
+import java.util.Arrays;
+
 @ExportLibrary(InteropLibrary.class)
 public class LuaTable extends LuaObject {
     @DynamicField
@@ -26,9 +28,6 @@ public class LuaTable extends LuaObject {
     private long _long0;
     @DynamicField
     private long _long1;
-
-    private Object[] sequence;
-    private int length;
 
     public LuaTable(Shape shape) {
         super(shape);
@@ -98,7 +97,12 @@ public class LuaTable extends LuaObject {
         throw UnsupportedMessageException.create();
     }
 
-    public long sequenceLength() {
-        return length;
+    // TODO this is REALLY BAD
+    public long luaLength(DynamicObjectLibrary objectLibrary) {
+        return Arrays.stream(objectLibrary.getKeyArray(this))
+                .filter(k -> k instanceof Long)
+                .mapToLong(l -> (Long) l)
+                .max()
+                .orElse(0);
     }
 }

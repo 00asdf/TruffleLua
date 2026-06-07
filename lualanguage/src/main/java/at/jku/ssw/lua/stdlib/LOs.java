@@ -7,7 +7,7 @@ public class LOs {
     public static final long EXIT_FAILURE = 1;
 
     public static double clock() {
-        return System.currentTimeMillis() / 1_000_000.0; // return seconds
+        return System.nanoTime() / 1_000_000_000.0; // return seconds
     }
 
     public static void exit(Object code, Object close) {

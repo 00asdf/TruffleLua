@@ -7,6 +7,8 @@ import at.jku.ssw.lua.parsing.LocalVariable;
 import at.jku.ssw.lua.parsing.LuaParser;
 import at.jku.ssw.lua.parsing.Token;
 import at.jku.ssw.lua.parsing.TokenType;
+import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaMetaObject;
 import at.jku.ssw.lua.utils.Tuple;
 import com.oracle.truffle.api.bytecode.BytecodeLabel;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
@@ -41,7 +43,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
         @Override
         public void visitFunctionDef(FunctionDefNode functionDefNode) {
             b.beginRoot();
-            rootContext.push(new RootContext(b.createLocal()));
+            rootContext.push(new RootContext());
             var accessors = functionDefNode.accessors();
             for (int i = 0; i < accessors.length; i++) {
                 LocalVariable variable = accessors[i].getVariable();
@@ -55,7 +57,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             functionDefNode.body().accept(this);
             rootContext.pop();
             LuaBytecodeRootNode lFunc = b.endRoot();
-            lFunc.setConstants(functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV);
+            lFunc.setConstants(functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, "__generated.by.parser__");
             if (!functionDefNode.isChunk()) {
                 // if this is not the root function, we put a function reference on the operand stack
                 b.emitLoadConstant(lFunc);
@@ -66,12 +68,25 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
         public void visitBlock(BlockNode blockNode) {
             if (blockNode.isLexicalBlock()) {
                 b.beginBlock();
+                rootContext.peek().blocks.push(new BlockContext());
             }
             for (var statement : blockNode.statements()) {
                 statement.accept(this);
             }
             if (blockNode.isLexicalBlock()) {
                 b.endBlock();
+                BlockContext bctx = rootContext.peek().blocks.pop();
+                var toClose = bctx.toClose;
+                while (!toClose.isEmpty()) {
+                    var closableVar = toClose.pop();
+                    // declaration of a closable value opens a try-finally and a block because try-finally only takes a
+                    // singular child node
+                    b.endBlock();
+                    b.beginBlock(); // catch
+                    emitClose(closableVar, true);
+                    b.endBlock();
+                    b.endTryCatchOtherwise();
+                }
             }
         }
 
@@ -152,7 +167,19 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
         @Override
         public void visitDeclareLocal(LocalDeclarationNode localDeclarationNode) {
-            localDeclarationNode.local().getVariable().initDeclared(b.createLocal());
+            LocalVariable myVar = localDeclarationNode.local().getVariable();
+            BytecodeLocal bcLocal = b.createLocal();
+            myVar.initDeclared(bcLocal);
+            if (myVar.isClosable) {
+                // init this variable with nil
+                b.beginStoreLocal(bcLocal);
+                b.emitLoadNull();
+                b.endStoreLocal();
+                // wrap this in a try-catch-finally and a block
+                b.beginTryCatchOtherwise(() -> emitClose(localDeclarationNode.local(), false));
+                b.beginBlock();
+                rootContext.peek().blocks.peek().toClose.push(localDeclarationNode.local());
+            }
         }
 
         @Override
@@ -239,11 +266,18 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                     int preppedIdx = 0;
                     for (int i = 0; i < locations.length; i++) {
                         if (locations[i] instanceof LocalAccessNode local) {
+                            boolean shouldBeClosable = local.local().getVariable().isClosable;
                             // local store
                             b.beginStoreLocal(local.local().getVariable().getDeclared());
+                            if (shouldBeClosable) {
+                                b.beginCheckClosable();
+                            }
                             b.beginTryExtractSingleFromMultiValue(i);
                             b.emitLoadLocal(valueStash);
                             b.endTryExtractSingleFromMultiValue();
+                            if (shouldBeClosable) {
+                                b.endCheckClosable();
+                            }
                             b.endStoreLocal();
                         } else {
                             // indexed set into prepared table/key
@@ -515,18 +549,19 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
         public void visitUnaryOperation(UnaryOperationNode unaryOperationNode) {
             switch (unaryOperationNode.op()) {
                 case BXOR -> {
+                    b.beginBNot();
+                    unaryOperationNode.value().accept(this);
+                    b.endBNot();
+                }
+                case SUB -> {
                     b.beginUnm();
                     unaryOperationNode.value().accept(this);
                     b.endUnm();
                 }
-                case SUB -> {
-                    b.beginSub();
-                    unaryOperationNode.value().accept(this);
-                    b.endSub();
-                }
                 case HASH -> {
-                    // TODO
-                    throw new IllegalStateException("length operator not supported yet");
+                    b.beginLen();
+                    unaryOperationNode.value().accept(this);
+                    b.endLen();
                 }
                 default -> throw new IllegalStateException("unknown unary operation " + unaryOperationNode.op());
             }
@@ -595,16 +630,53 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             binaryOp.right().accept(this);
         }
 
+        private void emitClose(LocalVariable.LocalVariableAccessor toClose, boolean isError) {
+            /*-
+             * FINALLY:
+             * if toClose then
+             *   getmetatable(toClose).__close(toClose [, theError])
+             * end
+             */
+            BytecodeLocal bcLocal = toClose.getVariable().getDeclared();
+            b.beginIfThen(); // if toClose then
+            b.emitLoadLocal(bcLocal); // toClose
+            b.beginFunctionCall(); // __close(...)
+            b.beginRawTableAccess("table as metatable expected, got %s"); // mtbl.__close
+            b.beginBuiltinFunction(closable -> { // getmetatable(toClose)
+                // load mtbl
+                if (!(closable instanceof LuaMetaObject metaObject)) {
+                    throw new LuaError("cannot close non-meta value");
+                }
+                return metaObject.getMetatable();
+            });
+            b.emitLoadLocal(bcLocal);
+            b.endBuiltinFunction();
+            b.emitLoadConstant("__close");
+            b.endRawTableAccess();
+            b.emitLoadLocal(bcLocal); // toClose
+            if (isError) { // [, theError]
+                b.beginGetErrorObject();
+                b.emitLoadException();
+                b.endGetErrorObject();
+            }
+            b.endFunctionCall();
+            b.endIfThen();
+        }
+
         private boolean canBeMultiValue(AST node) {
             return node instanceof FunctionCallNode || node instanceof LocalAccessNode l && l.local().getVariable().name.equals("...") || node instanceof AdjustNumberOfValuesNode adjust && adjust.requested() != 1;
         }
 
         private static final class RootContext {
-            final BytecodeLocal tempMultival;
+            final Stack<BlockContext> blocks = new Stack<>();
 
-            RootContext(BytecodeLocal tempMultival) {
-                this.tempMultival = tempMultival;
+            RootContext() {
+
             }
+        }
+
+        private static final class BlockContext {
+            final Stack<LocalVariable.LocalVariableAccessor> toClose = new Stack<>();
         }
     }
 }

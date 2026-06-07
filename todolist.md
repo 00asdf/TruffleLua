@@ -6,6 +6,8 @@
 
 ### builtins
 
+- next
+- pairs
 - math
 - table primitives
 - string stuff
@@ -13,10 +15,11 @@
 
 ### others
 
+- sequences
 - closables
 - upvalues
 - gotos
 
 ## for basic 'are we fast yet' benchmarks
 
-- require
+- upvalues

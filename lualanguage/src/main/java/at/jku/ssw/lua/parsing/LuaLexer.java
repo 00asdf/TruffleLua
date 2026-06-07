@@ -343,7 +343,7 @@ public class LuaLexer {
 
             @Override
             public Character get() {
-                return text.length() >= idx ? (char) -1 : text.charAt(idx++);
+                return idx < text.length() ? text.charAt(idx++) : (char) -1;
             }
         }, NOP);
         if (!text.equals(res.consumedString())) {
@@ -492,6 +492,9 @@ public class LuaLexer {
             // return the number
             // 2^63 is the first number that does not fit into a lua integer
             var consumedStr = consumed.toString();
+            if (consumedStr.isBlank()) {
+                throw new LuaParsingException(globalStartPos, "a blank string is not a valid number");
+            }
             var numberSize = Double.parseDouble(consumedStr);
             if (numberSize < Long.MAX_VALUE * 1.5d) { // if it definitely parsable in an unsigned manner, parse it as unsigned, then check the exact size
                 var ulong = Long.parseUnsignedLong(consumedStr);

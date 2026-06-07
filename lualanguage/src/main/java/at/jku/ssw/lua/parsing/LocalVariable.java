@@ -4,8 +4,8 @@ import com.oracle.truffle.api.bytecode.BytecodeLocal;
 
 public class LocalVariable {
     public final String name;
-    final boolean isDeclaredConstant;
-    final boolean isClosable;
+    public final boolean isDeclaredConstant;
+    public final boolean isClosable;
     int writtenCnt;
     boolean isCaptured;
     private BytecodeLocal bcLocal;
