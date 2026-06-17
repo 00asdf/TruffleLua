@@ -91,8 +91,8 @@ public class LPackage {
             b.emitLoadArgument(0);
             b.endIndexedAccess();
             b.endReturn();
-            b.endRoot().setConstants(1, false, null, "package.searchers[1]");
-        }).getNode(0), lib);
+            b.endRoot().setConstants(false, 1, false, null, "package.searchers[1]");
+        }).getNode(0).wrapNoCaptures(), lib);
 
         Object searchPath = packageTbl.readHashValue("searchpath", lib);
         Object doFile = env.readHashValue("dofile", lib);
@@ -132,17 +132,19 @@ public class LPackage {
             b.emitLoadArgument(1);
             b.endFunctionCall();
             b.endReturn();
-            LuaBytecodeRootNode loader = b.endRoot().setConstants(2, false, env, "package.searchers[2].$loader");
+            LuaBytecodeRootNode loader = b.endRoot().setConstants(false, 2, false, env, "package.searchers[2].$loader");
 
             b.beginReturn(); // return loader, target
             b.beginPackAsMultivalue();
+            b.beginCreateClosure();
             b.emitLoadConstant(loader);
+            b.endCreateClosure();
             b.emitLoadLocal(target);
             b.endPackAsMultivalue();
             b.endReturn();
 
-            b.endRoot().setConstants(1, false, env, "package.searchers[2]");
-        }).getNode(0), lib);
+            b.endRoot().setConstants(false, 1, false, env, "package.searchers[2]");
+        }).getNode(0).wrapNoCaptures(), lib);
 
         return srch;
     }

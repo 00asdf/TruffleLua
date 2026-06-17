@@ -72,18 +72,18 @@ public class SymbolTable {
     // =================================================================================================================
 
     public LocalVariableAccessor[] closeScope() {
-        return closeScope((List<LocalVariableAccessor>) null);
+        return closeScope(null, null, null);
     }
 
-    public LocalVariableAccessor[] closeScope(List<LocalVariableAccessor> functionArguments) {
-        return closeScope(functionArguments, null);
+    public LocalVariableAccessor[] closeFunctionScope(List<LocalVariableAccessor> functionArguments, List<LocalVariableAccessor> captured) {
+        return closeScope(functionArguments, captured, null);
     }
 
-    public LocalVariableAccessor[] closeScope(JumpLabel[] breakLabelBox) {
-        return closeScope(null, breakLabelBox);
+    public LocalVariableAccessor[] closeLoopScope(JumpLabel[] breakLabelBox) {
+        return closeScope(null, null, breakLabelBox);
     }
 
-    public LocalVariableAccessor[] closeScope(List<LocalVariableAccessor> functionArguments, JumpLabel[] breakLabelBox) {
+    public LocalVariableAccessor[] closeScope(List<LocalVariableAccessor> functionArguments, List<LocalVariableAccessor> captured, JumpLabel[] breakLabelBox) {
         var locals = new ArrayList<LocalVariableAccessor>();
         while (cur instanceof VariableScope varScope) {
             // close variable
@@ -95,6 +95,9 @@ public class SymbolTable {
             Collections.addAll(locals, arguments);
             if (functionArguments != null) {
                 Collections.addAll(functionArguments, arguments);
+            }
+            if (captured != null) {
+                captured.addAll(funcScope.captures);
             }
         } else if (breakLabelBox != null && cur instanceof BlockScope b && b.isLoop) {
             assert breakLabelBox.length == 1 : "this is not a break label box";
@@ -140,7 +143,11 @@ public class SymbolTable {
             this.labels = new ArrayList<>();
         }
 
-        abstract LocalVariableAccessor findVar(String name);
+        LocalVariableAccessor findVar(String name) {
+            return findVar(name, false);
+        }
+
+        abstract LocalVariableAccessor findVar(String name, boolean crossedFuncBorder);
 
         JumpLabel declareLabel(String name) {
             var label = new JumpLabel();
@@ -152,21 +159,27 @@ public class SymbolTable {
     private static final class FunctionScope extends Scope {
         final boolean hasVarargs;
         final LocalVariable[] parameters;
+        boolean containsCaptured = false;
+        final List<LocalVariableAccessor> captures = new ArrayList<>();
 
         FunctionScope(Scope parent, boolean hasVarargs, LocalVariable... parameters) {
             super(parent, parent == null ? false : parent.redeclaredEnv, parameters.length);
             this.hasVarargs = hasVarargs;
             this.parameters = parameters;
+            for (int i = 0; i < parameters.length; i++) {
+                parameters[i].argIdx = i;
+            }
         }
 
         @Override
-        LocalVariableAccessor findVar(String name) {
+        LocalVariableAccessor findVar(String name, boolean crossedFuncBorder) {
             if ("...".equals(name)) {
                 return hasVarargs ? parameters[parameters.length - 1].new LocalVariableAccessor() : null;
             }
             for (int i = parameters.length - 1; i >= 0; i--) {
                 var p = parameters[i];
                 if (p.name.equals(name)) {
+                    containsCaptured |= crossedFuncBorder;
                     return p.new LocalVariableAccessor();
                 }
             }
@@ -174,13 +187,36 @@ public class SymbolTable {
                 // not found
                 return null;
             }
-            LocalVariableAccessor accessor = parent.findVar(name);
+            LocalVariableAccessor accessor = parent.findVar(name, crossedFuncBorder);
             if (accessor != null) {
                 // this is an up-value
+                if (captures.isEmpty()) {
+                    // move all argument indices to reserve space for capturing
+                    for (var p : parameters) {
+                        p.argIdx++;
+                    }
+                }
+                // snapshot the current state of the accessor (shallow)
+                int cptIdx = -1;
+                for (int i = 0; i < captures.size(); i++) {
+                    // variables are unique, so ref-compare is fine here
+                    if (captures.get(i).getVariable() == accessor.getVariable()) {
+                        cptIdx = i;
+                        break;
+                    }
+                }
+                if (cptIdx < 0) {
+                    accessor.captureIdx = captures.size();
+                    captures.add(accessor.clone());
+                } else {
+                    accessor.captureIdx = cptIdx;
+                }
+
+                // update the accessor for function use inside the function
                 accessor.upScopeDist++;
                 accessor.getVariable().isCaptured = true;
             }
-            return parent != null ? parent.findVar(name) : null;
+            return accessor;
         }
 
         LocalVariableAccessor[] accessAllArgs() {
@@ -203,8 +239,8 @@ public class SymbolTable {
         }
 
         @Override
-        LocalVariableAccessor findVar(String name) {
-            return parent.findVar(name);
+        LocalVariableAccessor findVar(String name, boolean crossedFuncBorder) {
+            return parent.findVar(name, crossedFuncBorder);
         }
     }
 
@@ -217,8 +253,8 @@ public class SymbolTable {
         }
 
         @Override
-        LocalVariableAccessor findVar(String name) {
-            return variable.name.equals(name) ? accessVar() : parent.findVar(name);
+        LocalVariableAccessor findVar(String name, boolean crossedFuncBorder) {
+            return variable.name.equals(name) ? accessVar() : parent.findVar(name, crossedFuncBorder);
         }
 
         LocalVariableAccessor accessVar() {

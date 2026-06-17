@@ -5,9 +5,10 @@ import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaFunction;
 import at.jku.ssw.lua.types.LuaMetaObject;
 import at.jku.ssw.lua.types.LuaTable;
-import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
@@ -26,7 +27,7 @@ import static at.jku.ssw.lua.LuaBytecodeRootNode.luaTypeOf;
 
 public class LGlobals {
 
-    public static LuaBytecodeRootNode pcall(Object env) {
+    public static LuaFunction pcall(Object env) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginTryCatch();
@@ -52,22 +53,22 @@ public class LGlobals {
             b.endReturn();
             b.endBlock();
             b.endTryCatch();
-            b.endRoot().setConstants(2, true, env, "pcall");
-        }).getNode(0);
+            b.endRoot().setConstants(false, 2, true, env, "pcall");
+        }).getNode(0).wrapNoCaptures();
     }
 
-    public static LuaBytecodeRootNode rawget(Object env) {
+    public static LuaFunction rawget(Object env) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginRawTableAccess("bad argument #1 to 'rawget' (table expected, got %s)");
             b.emitLoadArgument(0);
             b.emitLoadArgument(1);
             b.endRawTableAccess();
-            b.endRoot().setConstants(2, false, env, "rawget");
-        }).getNode(0);
+            b.endRoot().setConstants(false, 2, false, env, "rawget");
+        }).getNode(0).wrapNoCaptures();
     }
 
-    public static LuaBytecodeRootNode rawset(Object env) {
+    public static LuaFunction rawset(Object env) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginRawTableStore("bad argument #1 to 'rawset' (table expected, got %s)");
@@ -75,8 +76,8 @@ public class LGlobals {
             b.emitLoadArgument(1);
             b.emitLoadArgument(2);
             b.endRawTableStore();
-            b.endRoot().setConstants(3, false, env, "rawset");
-        }).getNode(0);
+            b.endRoot().setConstants(false, 3, false, env, "rawset");
+        }).getNode(0).wrapNoCaptures();
     }
 
     public static Object getmetatable(Object obj, DynamicObjectLibrary lib) {
@@ -118,7 +119,7 @@ public class LGlobals {
         };
     }
 
-    @CompilerDirectives.TruffleBoundary
+    @TruffleBoundary
     public static void print(Object... elements) {
         if (elements.length == 0) {
             System.out.println();
@@ -129,12 +130,16 @@ public class LGlobals {
         }
     }
 
+    public static String type(Object elem) {
+        return luaTypeOf(elem);
+    }
+
     public static void error(Object msg) {
         throw new LuaError(msg);
     }
 
     // TODO add chunkname and mode
-    public static LuaBytecodeRootNode load(Object code, Object env) {
+    public static LuaFunction load(Object code, Object env) {
         if (!(code instanceof String s)) {
             throw new LuaError("bad argument #1 to 'load' (string expected, got %s)".formatted(luaTypeOf(code)));
         }
@@ -145,10 +150,9 @@ public class LGlobals {
                 env = caller.getEnv();
             }
         }
-        // TODO get up-env on null
-        LuaBytecodeRootNode chunk = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(s, env)).getNode(0);
-        chunk.setConstants(1, true, env, "load");
-        return chunk;
+        return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(s, env)).getNode(0)
+                .setConstants(false, 1, true, env, "load")
+                .wrapNoCaptures();
     }
 
     public static Object[] luaAssert(Object[] params) {
@@ -180,7 +184,7 @@ public class LGlobals {
     }
 
     // TODO use loadfile instead
-    public static LuaBytecodeRootNode dofile() {
+    public static LuaFunction dofile() {
         // take the env of the calling function
         final Object upEnv;
         List<TruffleStackTraceElement> luaTrace = TruffleStackTrace.getStackTrace(new LuaError(null));
@@ -210,11 +214,11 @@ public class LGlobals {
             b.endBuiltinFunction();
             b.endFunctionCall();
             b.endReturn();
-            b.endRoot().setConstants(1, false, upEnv, "dofile");
-        }).getNode(0);
+            b.endRoot().setConstants(false, 1, false, upEnv, "dofile");
+        }).getNode(0).wrapNoCaptures();
     }
 
-    public static LuaBytecodeRootNode require(LuaTable env, LuaLanguage lang, DynamicObjectLibrary lib) {
+    public static LuaFunction require(LuaTable env, LuaLanguage lang, DynamicObjectLibrary lib) {
         LuaTable customEnv = lang.createTable();
         customEnv.writeHashEntry("loaded", ((LuaTable) env.readHashValue("package", lib)).readHashValue("loaded", lib), lib);
         customEnv.writeHashEntry("searchers", ((LuaTable) env.readHashValue("package", lib)).readHashValue("searchers", lib), lib);
@@ -222,29 +226,31 @@ public class LGlobals {
         customEnv.writeHashEntry("print", env.readHashValue("print", lib), lib);
         // TODO for-loop
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("""
-                local function internalRequire(modname)
-                    local pkg = loaded[modname]
-                    if pkg ~= nil then
-                        return pkg
-                    end
-                    -- TODO change this to a propper for loop
-                    -- for idx, searchFunc in pairs(searchers) do
-                    --     local loader, ldrData = searchFunc()
-                    for i = 1, 2 do
-                        local loader, ldrData = searchers[i](modname)
-                        if loader ~= nil then
-                            pkg = loader(modname, ldrData)
-                            if pkg == nil then
-                                loaded[modname] = true
-                                return true
-                            else
-                                loaded[modname] = pkg
+                        local function internalRequire(modname)
+                            local pkg = loaded[modname]
+                            if pkg ~= nil then
                                 return pkg
                             end
+                            -- TODO change this to a propper for loop
+                            -- for idx, searchFunc in pairs(searchers) do
+                            --     local loader, ldrData = searchFunc()
+                            for i = 1, 2 do
+                                local loader, ldrData = searchers[i](modname)
+                                if loader ~= nil then
+                                    pkg = loader(modname, ldrData)
+                                    if pkg == nil then
+                                        loaded[modname] = true
+                                        return true
+                                    else
+                                        loaded[modname] = pkg
+                                        return pkg
+                                    end
+                                end
+                            end
+                            error("could not find module "..modname)
                         end
-                    end
-                    error("could not find module "..modname)
-                end
-                """, customEnv)).getNode(1).setConstants(1, false, customEnv, "require");
+                        """, customEnv)).getNode(1)
+                .setConstants(false, 1, false, customEnv, "require")
+                .wrapNoCaptures();
     }
 }

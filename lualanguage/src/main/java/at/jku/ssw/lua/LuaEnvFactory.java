@@ -1,6 +1,7 @@
 package at.jku.ssw.lua;
 
 import at.jku.ssw.lua.stdlib.*;
+import at.jku.ssw.lua.types.LuaFunction;
 import at.jku.ssw.lua.types.LuaTable;
 import at.jku.ssw.lua.utils.QuadFunction;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
@@ -59,6 +60,7 @@ public class LuaEnvFactory {
         env.writeHashEntry("tonumber", wrap(LGlobals::tonumber, "tonumber"), lib);
         env.writeHashEntry("tostring", wrap(LGlobals::tostring, "tostring"), lib);
         // type
+        env.writeHashEntry("type", wrap(LGlobals::type, "type"), lib);
         env.writeHashEntry("_VERSION", "Lua 5.4", lib);
         // warn
         // xpcall
@@ -141,17 +143,17 @@ public class LuaEnvFactory {
     /*
      * standard method wrapping helpers
      */
-    private LuaBytecodeRootNode wrap(Supplier<? extends Object> func, String name) {
+    private LuaFunction wrap(Supplier<? extends Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
             b.emitBuiltinSupplier(func);
             b.endReturn();
-            b.endRoot().setConstants(0, false, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 0, false, env, name);
+        }).getNode(0).wrapNoCaptures();
     }
 
-    private LuaBytecodeRootNode wrap(Function<Object, ? extends Object> func, String name) {
+    private LuaFunction wrap(Function<Object, ? extends Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -159,11 +161,11 @@ public class LuaEnvFactory {
             b.emitLoadArgument(0);
             b.endBuiltinFunction();
             b.endReturn();
-            b.endRoot().setConstants(1, false, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 1, false, env, name);
+        }).getNode(0).wrapNoCaptures();
     }
 
-    private LuaBytecodeRootNode wrap(BiFunction<Object, Object, ? extends Object> func, String name) {
+    private LuaFunction wrap(BiFunction<Object, Object, ? extends Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -172,11 +174,11 @@ public class LuaEnvFactory {
             b.emitLoadArgument(1);
             b.endBuiltinBiFunction();
             b.endReturn();
-            b.endRoot().setConstants(2, false, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 2, false, env, name);
+        }).getNode(0).wrapNoCaptures();
     }
 
-    private LuaBytecodeRootNode wrap(QuadFunction<Object, Object, Object, Object, ? extends Object> func, String name) {
+    private LuaFunction wrap(QuadFunction<Object, Object, Object, Object, ? extends Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -187,11 +189,11 @@ public class LuaEnvFactory {
             b.emitLoadArgument(3);
             b.endBuiltinQuadFunction();
             b.endReturn();
-            b.endRoot().setConstants(4, false, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 4, false, env, name);
+        }).getNode(0).wrapNoCaptures();
     }
 
-    private LuaBytecodeRootNode wrapVoid(Consumer<Object> func, String name) {
+    private LuaFunction wrapVoid(Consumer<Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -199,11 +201,11 @@ public class LuaEnvFactory {
             b.emitLoadArgument(0);
             b.endBuiltinConsumer();
             b.endReturn();
-            b.endRoot().setConstants(1, false, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 1, false, env, name);
+        }).getNode(0).wrapNoCaptures();
     }
 
-    private LuaBytecodeRootNode wrapVoid(BiConsumer<Object, Object> func, String name) {
+    private LuaFunction wrapVoid(BiConsumer<Object, Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -212,15 +214,15 @@ public class LuaEnvFactory {
             b.emitLoadArgument(1);
             b.endBuiltinBiConsumer();
             b.endReturn();
-            b.endRoot().setConstants(2, false, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 2, false, env, name);
+        }).getNode(0).wrapNoCaptures();
     }
 
 
     /*
      * variadic method wrapping helpers
      */
-    private LuaBytecodeRootNode wrapVariadicVoid(Consumer<Object[]> func, String name) {
+    private LuaFunction wrapVariadicVoid(Consumer<Object[]> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -228,11 +230,11 @@ public class LuaEnvFactory {
             b.emitLoadArgument(0);
             b.endBuiltinConsumer();
             b.endReturn();
-            b.endRoot().setConstants(1, true, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 1, true, env, name);
+        }).getNode(0).wrapNoCaptures();
     }
 
-    private LuaBytecodeRootNode wrapVariadic(Function<Object[], ? extends Object> func, String name) {
+    private LuaFunction wrapVariadic(Function<Object[], ? extends Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -240,11 +242,11 @@ public class LuaEnvFactory {
             b.emitLoadArgument(0);
             b.endBuiltinFunction();
             b.endReturn();
-            b.endRoot().setConstants(1, true, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 1, true, env, name);
+        }).getNode(0).wrapNoCaptures();
     }
 
-    private LuaBytecodeRootNode wrapBiVariadic(BiFunction<Object, Object[], ? extends Object> func, String name) {
+    private LuaFunction wrapBiVariadic(BiFunction<Object, Object[], ? extends Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -253,21 +255,28 @@ public class LuaEnvFactory {
             b.emitLoadArgument(1);
             b.endBuiltinBiFunction();
             b.endReturn();
-            b.endRoot().setConstants(2, true, env, name);
-        }).getNode(0);
+            b.endRoot().setConstants(false, 2, true, env, name);
+        }).getNode(0).wrapNoCaptures();
+    }
+
+    @Deprecated
+    public static void emitDebugPrint(LuaBytecodeRootNodeGen.Builder b, String fmt) {
+        b.beginBuiltinConsumer(msg -> System.out.println(msg));
+        b.emitLoadConstant("__DEBUG PRINT__ " + fmt);
+        b.endBuiltinConsumer();
     }
 
     @Deprecated
     public static void emitDebugPrint(LuaBytecodeRootNodeGen.Builder b, String fmt, Object objs) {
         b.beginBuiltinConsumer(msg -> System.out.println(msg));
-        b.emitLoadConstant(fmt.formatted(objs));
+        b.emitLoadConstant("__DEBUG PRINT__ " + fmt.formatted(objs));
         b.endBuiltinConsumer();
     }
 
     @Deprecated
     public static void emitDebugPrintValue(LuaBytecodeRootNodeGen.Builder b, String fmt, Runnable valueCreator) {
         b.beginBuiltinBiConsumer((msg, l) -> System.out.printf(msg + "\n", l));
-        b.emitLoadConstant(fmt.formatted(fmt));
+        b.emitLoadConstant("__DEBUG PRINT__ " + fmt.formatted(fmt));
         valueCreator.run();
         b.endBuiltinBiConsumer();
     }

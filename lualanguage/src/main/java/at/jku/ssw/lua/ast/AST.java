@@ -14,7 +14,8 @@ public interface AST {
 
     void accept(Visitor v);
 
-    record FunctionDefNode(Position pos, boolean isChunk, boolean hasVararg, LocalVariableAccessor[] accessors,
+    record FunctionDefNode(Position pos, boolean isChunk, LocalVariableAccessor[] captures, boolean hasVararg,
+                           LocalVariableAccessor[] accessors,
                            AST body) implements AST {
         @Override
         public void accept(Visitor v) {

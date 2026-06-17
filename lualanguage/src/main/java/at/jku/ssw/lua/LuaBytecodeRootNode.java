@@ -3,10 +3,7 @@ package at.jku.ssw.lua;
 import at.jku.ssw.lua.parsing.LuaLexer;
 import at.jku.ssw.lua.parsing.LuaParsingException;
 import at.jku.ssw.lua.stdlib.LGlobals;
-import at.jku.ssw.lua.types.LuaError;
-import at.jku.ssw.lua.types.LuaMetaObject;
-import at.jku.ssw.lua.types.LuaOverflowException;
-import at.jku.ssw.lua.types.LuaTable;
+import at.jku.ssw.lua.types.*;
 import at.jku.ssw.lua.utils.QuadFunction;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -26,7 +23,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.*;
 
-import static at.jku.ssw.lua.utils.Singletons.EMPTY_OBJ_ARRAY_SINGLETON;
+import static at.jku.ssw.lua.utils.Singletons.EMPTY_OBJ_ARRAY;
 
 @GenerateBytecode(languageClass = LuaLanguage.class)
 @ShortCircuitOperation(name = "Or", operator = ShortCircuitOperation.Operator.OR_RETURN_VALUE, booleanConverter = LuaBytecodeRootNode.ToBoolean.class)
@@ -45,17 +42,26 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @CompilationFinal
     private String internalName;
 
+    @CompilationFinal
+    private boolean hasCaptures;
+
     protected LuaBytecodeRootNode(LuaLanguage language, FrameDescriptor frameDescriptor) {
         super(language, frameDescriptor);
     }
 
-    public LuaBytecodeRootNode setConstants(int argCnt, boolean hasParamsArg, Object env, String internalName) {
+    public LuaBytecodeRootNode setConstants(boolean hasCaptures, int argCnt, boolean hasParamsArg, Object env, String internalName) {
         CompilerDirectives.transferToInterpreterAndInvalidate();
+        this.hasCaptures = hasCaptures;
         this.argCnt = argCnt;
         this.hasParamsArg = hasParamsArg;
         this.env = env;
         this.internalName = internalName;
         return this;
+    }
+
+    public LuaFunction wrapNoCaptures() {
+        assert !hasCaptures;
+        return new LuaFunction(this, EMPTY_OBJ_ARRAY);
     }
 
     public int getArgCnt() {
@@ -74,6 +80,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         return internalName;
     }
 
+    public boolean isHasCaptures() {
+        return hasCaptures;
+    }
+
+    /*
+     * General operations
+     */
     @Operation
     public static final class ToBoolean {
         @Specialization
@@ -110,18 +123,18 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
     @Operation
     public static final class FunctionCall {
-        @Specialization(limit = "3", guards = "function.getCallTarget() == cachedTarget")
-        public static Object doDirect(LuaBytecodeRootNode function, @Variadic Object[] arguments,
-                                      @Cached("function.getCallTarget()") RootCallTarget cachedTarget,
+        @Specialization(limit = "3", guards = "function.target().getCallTarget() == cachedTarget")
+        public static Object doDirect(LuaFunction function, @Variadic Object[] arguments,
+                                      @Cached("function.target().getCallTarget()") RootCallTarget cachedTarget,
                                       @Cached("create(cachedTarget)") DirectCallNode callNode,
-                                      @Cached("function.hasParamsArg()") boolean hasParamsArg,
-                                      @Cached("function.getArgCnt()") int argCnt) {
-            return callNode.call(adjustArguments(hasParamsArg, argCnt, arguments));
+                                      @Cached("function.target().hasParamsArg()") boolean hasParamsArg,
+                                      @Cached("function.target().getArgCnt()") int argCnt) {
+            return callNode.call(adjustArguments(function.captures(), hasParamsArg, argCnt, arguments));
         }
 
         @Specialization(replaces = "doDirect")
-        public static Object doIndirect(LuaBytecodeRootNode function, @Variadic Object[] arguments) {
-            return function.getCallTarget().call(adjustArguments(function.hasParamsArg(), function.getArgCnt(), arguments));
+        public static Object doIndirect(LuaFunction function, @Variadic Object[] arguments) {
+            return function.target().getCallTarget().call(adjustArguments(function.captures(), function.target().hasParamsArg(), function.target().getArgCnt(), arguments));
         }
 
         // TODO cache that stuff
@@ -134,9 +147,9 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                     LuaTable mtbl = meta.getMetatable();
                     if (lib.containsKey(mtbl, "__call")) {
                         curObj = lib.getOrDefault(mtbl, "__call", null);
-                        if (curObj instanceof LuaBytecodeRootNode target) {
+                        if (curObj instanceof LuaFunction function) {
                             // DO THE CALL
-                            return target.getCallTarget().call(adjustArguments(target.hasParamsArg(), target.getArgCnt(), arguments));
+                            return doIndirect(function, arguments);
                         }
                         continue;
                     }
@@ -150,92 +163,98 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             throw new LuaError("attempt to call a '%s' value".formatted(luaTypeOf(callable)));
         }
 
-        public static Object[] adjustArguments(final boolean hasParamsArg, final int cnt, final Object[] arguments) {
+        public static Object[] adjustArguments(final Object[] captures, final boolean hasParamsArg, final int cnt, final Object[] arguments) {
             assert checkPassedArgs(arguments) : "found odd array as not last argument";
-            if (cnt <= 0) {
-                return EMPTY_OBJ_ARRAY_SINGLETON;
-            }
-            Object lastVal = arguments.length > 0 ? arguments[arguments.length - 1] : null;
-            if (arguments.length == cnt) {
-                // we can reuse the array
-                if (hasParamsArg) {
-                    // we want an Object[] as the last value
-                    if (!(lastVal instanceof Object[])) {
-                        arguments[cnt - 1] = new Object[]{lastVal};
-                    }
-                } else {
-                    // we do NOT want an Object[] at the last value
-                    if (lastVal instanceof Object[] lastValArray) {
-                        arguments[cnt - 1] = lastValArray.length > 0 ? lastValArray[0] : null;
-                    }
+            if (captures.length > 0) {
+                if (cnt == 0) {
+                    return new Object[]{captures};
                 }
-                return arguments;
+                var nuArgs = new Object[cnt + 1];
+                nuArgs[0] = captures;
+                adjustDispatch(nuArgs, hasParamsArg, 1, arguments);
+                return nuArgs;
             } else {
-                var adjusted = new Object[cnt];
-                if (adjusted.length > arguments.length) {
-                    int idxAdjusted;
-                    for (idxAdjusted = 0; idxAdjusted < arguments.length - 1; idxAdjusted++) {
-                        // transfer all but the last element
-                        adjusted[idxAdjusted] = arguments[idxAdjusted];
-                    }
-                    if (lastVal instanceof Object[] lastArray) {
-                        // flatten the array into arguments
-                        int idxLast = 0;
-                        for (; idxAdjusted < adjusted.length - 1; idxAdjusted++) {
-                            if (idxLast >= lastArray.length) {
-                                // all nils from this point forth
-                                idxAdjusted = adjusted.length - 1;
-                                break;
-                            }
-                            adjusted[idxAdjusted] = lastArray[idxLast++];
-                        }
-                        if (hasParamsArg) {
-                            // pack the remaining args into params
-                            var params = new Object[lastArray.length - idxLast];
-                            System.arraycopy(lastArray, idxLast, params, 0, params.length);
-                            adjusted[adjusted.length - 1] = params;
-                        } else {
-                            // flatten the last element into the adjusted array
-                            adjusted[adjusted.length - 1] = idxLast >= lastArray.length ? null : lastArray[idxLast];
-                        }
-                    } else {
-                        // first we transfer the last argument
-                        adjusted[idxAdjusted] = lastVal;
-                        if (hasParamsArg) {
-                            // we have less args than parameters required -> params is emtpy
-                            adjusted[adjusted.length - 1] = EMPTY_OBJ_ARRAY_SINGLETON;
-                        }
-                    }
-                } else {
-                    // we have a surplus of arguments (i.e. adjusted.length < arguments.length)
-                    int idxArgs;
-                    for (idxArgs = 0; idxArgs < adjusted.length - 1; idxArgs++) {
-                        // transfer all but the last element
-                        adjusted[idxArgs] = arguments[idxArgs];
-                    }
-                    if (hasParamsArg) {
-                        // pack remaining args into params
-                        if (lastVal instanceof Object[] lastArray) {
-                            // flatten last arg into params
-                            int remainingFlat = arguments.length - idxArgs - 1;
-                            assert remainingFlat >= 0 : "this should always hold due to prior conditions";
-                            var params = new Object[remainingFlat + lastArray.length];
-                            System.arraycopy(arguments, idxArgs, params, 0, remainingFlat);
-                            System.arraycopy(lastArray, 0, params, remainingFlat, lastArray.length);
-                            adjusted[adjusted.length - 1] = params;
-                        } else {
-                            var params = new Object[arguments.length - idxArgs];
-                            System.arraycopy(arguments, idxArgs, params, 0, params.length);
-                            adjusted[adjusted.length - 1] = params;
-                        }
-                    } else {
-                        // simply transfer the last object, no need to flatten it
-                        assert !(arguments[idxArgs] instanceof Object[]) : "unexpected array";
-                        adjusted[idxArgs] = arguments[idxArgs];
-                    }
+                // check if we can simply reuse the arguments array
+                Object lastVal = arguments.length > 0 ? arguments[arguments.length - 1] : null;
+                if (arguments.length == cnt && hasParamsArg == lastVal instanceof Object[]) {
+                    return arguments;
                 }
-                return adjusted;
+                // check if we can pass an empty array
+                if (cnt == 0) {
+                    return EMPTY_OBJ_ARRAY;
+                }
+                // else we need to adjust the arguments
+                var nuArgs = new Object[cnt];
+                adjustDispatch(nuArgs, hasParamsArg, 0, arguments);
+                return nuArgs;
             }
+        }
+
+        private static void adjustDispatch(final Object[] nuArgs, final boolean hasParamsArg, final int startAt, final Object[] arguments) {
+            Object lastVal = arguments.length > 0 ? arguments[arguments.length - 1] : null;
+            if (hasParamsArg) {
+                if (lastVal instanceof Object[] multi) {
+                    adjustMultiVararg(nuArgs, startAt, arguments, multi);
+                } else {
+                    adjustPlainVararg(nuArgs, startAt, arguments);
+                }
+            } else {
+                if (lastVal instanceof Object[] multi) {
+                    adjustMultiPlain(nuArgs, startAt, arguments, multi);
+                } else {
+                    adjustPlainPlain(nuArgs, startAt, arguments);
+                }
+            }
+        }
+
+        private static void adjustPlainPlain(final Object[] nuArgs, final int startAt, final Object[] arguments) {
+            System.arraycopy(arguments, 0, nuArgs, startAt, Math.min(arguments.length, nuArgs.length - startAt));
+        }
+
+        private static void adjustMultiPlain(final Object[] nuArgs, final int startAt, final Object[] arguments, final Object[] multi) {
+            int copiedCnt = Math.min(arguments.length - 1, nuArgs.length - startAt);
+            System.arraycopy(arguments, 0, nuArgs, startAt, copiedCnt);
+            if (copiedCnt == nuArgs.length - startAt) {
+                // all slots are filled
+                return;
+            }
+            // spread the multivalue at the end
+            System.arraycopy(multi, 0, nuArgs, startAt + copiedCnt, Math.min(multi.length, nuArgs.length - startAt - copiedCnt));
+        }
+
+        private static void adjustPlainVararg(final Object[] nuArgs, final int startAt, final Object[] arguments) {
+            int copiedCnt = Math.min(arguments.length, nuArgs.length - startAt - 1);
+            System.arraycopy(arguments, 0, nuArgs, startAt, copiedCnt);
+            var params = new Object[Math.max(0, arguments.length - copiedCnt)];
+            if (params.length > 0) {
+                System.arraycopy(arguments, copiedCnt, params, 0, params.length);
+            }
+            nuArgs[nuArgs.length - 1] = params;
+        }
+
+        private static void adjustMultiVararg(final Object[] nuArgs, final int startAt, final Object[] arguments, final Object[] multi) {
+            int copiedCnt = Math.min(arguments.length - 1, nuArgs.length - startAt - 1);
+            System.arraycopy(arguments, 0, nuArgs, startAt, copiedCnt);
+            Object[] params;
+            int plainArgsRemaining = arguments.length - 1 - copiedCnt;
+            if (plainArgsRemaining == 0) {
+                // we need to spread some of the multivalue
+                int takenOut = Math.min(nuArgs.length - startAt - 1 - copiedCnt, multi.length);
+                System.arraycopy(multi, takenOut, nuArgs, startAt + copiedCnt, takenOut);
+                // move the rest to params
+                params = new Object[multi.length - takenOut];
+                if (params.length > 0) {
+                    System.arraycopy(multi, takenOut, params, 0, params.length);
+                }
+            } else {
+                // we need to pack additional stuff into params
+                params = new Object[plainArgsRemaining + multi.length];
+                System.arraycopy(arguments, arguments.length - plainArgsRemaining, params, 0, plainArgsRemaining);
+                if (multi.length > 0) {
+                    System.arraycopy(multi, 0, params, plainArgsRemaining, multi.length);
+                }
+            }
+            nuArgs[nuArgs.length - 1] = params;
         }
 
         private static boolean checkPassedArgs(Object[] arguments) {
@@ -460,6 +479,30 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
         private static boolean isValidKey(Object key) {
             return key != null && !(key instanceof Double d && d.isNaN());
+        }
+    }
+
+    @Operation
+    public static final class LoadBoxed {
+        @Specialization
+        public static Object load(UpvalueBox box) {
+            return box.value;
+        }
+    }
+
+    @Operation
+    public static final class StoreBoxed {
+        @Specialization
+        public static void store(UpvalueBox box, Object value) {
+            box.value = value;
+        }
+    }
+
+    @Operation
+    public static final class CreateClosure {
+        @Specialization
+        public static LuaFunction create(LuaBytecodeRootNode function, @Variadic Object[] captures) {
+            return new LuaFunction(function, captures);
         }
     }
 
@@ -1403,10 +1446,10 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             }
         }
 
-        @Specialization(guards = {"isCallOverload(indexable, key, lib)", "resolveCall(indexable, key, lib) == overload"}, limit = "1")
+        @Specialization(guards = {"isCallOverload(indexable, key, lib)", "funcToCallTarget(resolveCall(indexable, key, lib)) == overload"}, limit = "1")
         public static void doOverloadCached(LuaMetaObject indexable, Object key, Object value,
                                             @CachedLibrary(limit = "1") DynamicObjectLibrary lib,
-                                            @Cached("resolveCall(indexable, key, lib)") CallTarget overload,
+                                            @Cached("funcToCallTarget(resolveCall(indexable, key, lib))") CallTarget overload,
                                             @Cached("create(overload)") DirectCallNode callNode) {
             callNode.call(indexable, key, value);
         }
@@ -1495,21 +1538,23 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             return (LuaTable) metaObject;
         }
 
-        public static CallTarget resolveCall(LuaMetaObject indexable, Object key, DynamicObjectLibrary lib) {
+        public static LuaFunction resolveCall(LuaMetaObject indexable, Object key, DynamicObjectLibrary lib) {
             // this method assumes that this is a call to some end
             Object prev = indexable;
             Object metaObject = lib.getOrDefault(indexable.getMetatable(), "__newindex", null);
             while (true) {
                 if (metaObject == null) {
                     throw new LuaError("trying to call a " + luaTypeOf(prev) + " value");
-                } else if (metaObject instanceof LuaBytecodeRootNode function) {
-                    return function.getCallTarget();
-                } else if (metaObject instanceof CallTarget target) {
-                    return target;
+                } else if (metaObject instanceof LuaFunction function) {
+                    return function;
                 }
                 prev = metaObject;
                 metaObject = lib.getOrDefault(((LuaMetaObject) metaObject).getMetatable(), "__newindex", null);
             }
+        }
+
+        public static CallTarget funcToCallTarget(LuaFunction function) {
+            return function.target().getCallTarget();
         }
     }
 
@@ -1752,10 +1797,10 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             case Number ignore -> "number";
             case String ignore -> "string";
             case LuaTable ignored -> "table";
-            case LuaBytecodeRootNode ignore -> "function";
+            case LuaFunction ignore -> "function";
             // case LuaCoroutine ignored -> "thread";
             case Object[] ignored -> "__multivalue__";
-            default -> "__unknown_type__";
+            default -> "__unknown_type_[%s]__".formatted(obj.getClass().getName());
         };
     }
 

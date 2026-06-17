@@ -13,6 +13,7 @@ import java.util.Stack;
 
 import static at.jku.ssw.lua.parsing.LuaLexer.STARTING_POS;
 import static at.jku.ssw.lua.parsing.TokenType.*;
+import static at.jku.ssw.lua.utils.Singletons.EMPTY_LOCAL_ACCESSOR_ARRAY;
 
 public final class LuaParser {
     private final SymbolTable symTab;
@@ -80,9 +81,10 @@ public final class LuaParser {
         symTab.openFunctionScope(true);
         var block = Block();
         var arguments = new ArrayList<LocalVariableAccessor>();
-        symTab.closeScope(arguments);
+        symTab.closeFunctionScope(arguments, null);
         check(EOF);
-        return new FunctionDefNode(new Position(0, 0, 0), true, true, arguments.toArray(LocalVariableAccessor[]::new), block);
+        return new FunctionDefNode(new Position(0, 0, 0), true,
+                EMPTY_LOCAL_ACCESSOR_ARRAY, true, arguments.toArray(LocalVariableAccessor[]::new), block);
     }
 
     private AST Block() {
@@ -169,7 +171,7 @@ public final class LuaParser {
                 symTab.openLoopScope();
                 AST body = Block();
                 var breakLabelBox = new SymbolTable.JumpLabel[1];
-                symTab.closeScope(breakLabelBox); // close loop scope
+                symTab.closeLoopScope(breakLabelBox); // close loop scope
                 check(END);
                 statement = new WhileNode(_pos, entryCond, body, breakLabelBox[0]);
             }
@@ -182,7 +184,7 @@ public final class LuaParser {
                 Position exitPos = cur.pos();
                 AST exitCond = Exp();
                 var breakLabelBox = new SymbolTable.JumpLabel[1];
-                symTab.closeScope(breakLabelBox); // close loop scope
+                symTab.closeLoopScope(breakLabelBox); // close loop scope
                 statement = new WhileNode(_pos,
                         ConstantNode.ofBoolean(_pos, true),
                         BlockNode.append(body, new IfNode(exitPos, exitCond, new GotoNode(exitPos, breakLabelBox[0]))),
@@ -260,7 +262,7 @@ public final class LuaParser {
                     Position bpos = cur.pos();
                     AST body = Block();
                     var breakLabelBox = new SymbolTable.JumpLabel[1];
-                    symTab.closeScope(breakLabelBox); // close loop scope
+                    symTab.closeLoopScope(breakLabelBox); // close loop scope
                     symTab.closeScope(); // close scope of internal variables
                     check(END);
 
@@ -347,7 +349,7 @@ public final class LuaParser {
                     LocalVariableAccessor[] loopVars = loopVarTokens.stream().map(t -> symTab.declareLocal(t.stVal())).toArray(LocalVariableAccessor[]::new);
                     AST body = Block();
                     var breakLabelBox = new SymbolTable.JumpLabel[1];
-                    symTab.closeScope(breakLabelBox); // close loop scope
+                    symTab.closeLoopScope(breakLabelBox); // close loop scope
                     check(END);
                     symTab.closeScope(); // hidden vars scope
 
@@ -442,6 +444,8 @@ public final class LuaParser {
                     Position namePos = cur.pos();
                     LocalVariableAccessor funcVar = symTab.declareLocal(cur.stVal());
                     AST function = FuncBody(false);
+                    // insert a fake write to correctly apply upvalue capturing semantics
+                    funcVar.getVariable().setWritten(namePos);
                     statement = new BlockNode(_pos, false,
                             new LocalDeclarationNode(namePos, funcVar),
                             new AssignmentNode(namePos, new LocalAccessNode(namePos, funcVar), function));
@@ -930,9 +934,11 @@ public final class LuaParser {
         symTab.openFunctionScope(hasParamsArg, ps.stream().map(tk -> tk.type() == TDOT ? "..." : tk.stVal()).toArray(String[]::new));
         AST body = Block();
         var arguments = new ArrayList<LocalVariableAccessor>();
-        symTab.closeScope(arguments);
+        var captures = new ArrayList<LocalVariableAccessor>();
+        symTab.closeFunctionScope(arguments, captures);
         check(END);
-        return new FunctionDefNode(_pos, false, hasParamsArg, arguments.toArray(LocalVariableAccessor[]::new), body);
+        return new FunctionDefNode(_pos, false, captures.toArray(LocalVariableAccessor[]::new),
+                hasParamsArg, arguments.toArray(LocalVariableAccessor[]::new), body);
     }
 
     private ArrayList<Token> ParList() {

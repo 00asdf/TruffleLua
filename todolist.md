@@ -16,10 +16,4 @@
 ### others
 
 - sequences
-- closables
-- upvalues
 - gotos
-
-## for basic 'are we fast yet' benchmarks
-
-- upvalues

@@ -6,6 +6,7 @@ public class LocalVariable {
     public final String name;
     public final boolean isDeclaredConstant;
     public final boolean isClosable;
+    public int argIdx;
     int writtenCnt;
     boolean isCaptured;
     private BytecodeLocal bcLocal;
@@ -14,6 +15,7 @@ public class LocalVariable {
         this.name = name;
         this.isDeclaredConstant = (attributes & 1) == 1;
         this.isClosable = (attributes & 2) == 2;
+        argIdx = -1;
         isCaptured = false;
         writtenCnt = 0;
     }
@@ -23,6 +25,14 @@ public class LocalVariable {
             throw new LuaParsingException(pos, "Constant variable must not be written");
         }
         writtenCnt++;
+    }
+
+    public boolean isConstant() {
+        return writtenCnt <= 1;
+    }
+
+    public boolean isBoxed() {
+        return isCaptured && !isConstant();
     }
 
     public void initDeclared(BytecodeLocal bcLocal) {
@@ -35,15 +45,33 @@ public class LocalVariable {
         return bcLocal;
     }
 
-    public class LocalVariableAccessor {
+    public class LocalVariableAccessor implements Cloneable {
         int upScopeDist = 0;
+        int captureIdx = -1;
 
-        public int getUpScopeDist() {
-            return upScopeDist;
+        public boolean isUpvalue() {
+            return upScopeDist > 0;
+        }
+
+        public int getCaptureIdx() {
+            return captureIdx;
+        }
+
+        public boolean isArgument() {
+            return !isUpvalue() && isConstant() && argIdx >= 0;
         }
 
         public LocalVariable getVariable() {
             return LocalVariable.this;
+        }
+
+        @Override
+        protected LocalVariableAccessor clone() {
+            try {
+                return (LocalVariableAccessor) super.clone();
+            } catch (CloneNotSupportedException e) {
+                throw new RuntimeException(e);
+            }
         }
     }
 }

@@ -1,20 +1,36 @@
 package at.jku.ssw.lua.launcher;
 
+import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaEnvFactory;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
+import at.jku.ssw.lua.stdlib.LGlobals;
+import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaExitException;
+import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 public class Playground {
 
     @Test
     public void aLotOfFun() {
         String src = """
+                print("started ...")
+                
+                local myUpValue = "initial upvalue state"
+                local function printTheValue()
+                    print(myUpValue)
+                end
+                printTheValue()
+                myUpValue = "other upvalue state"
+                printTheValue()
+                
                 local myObj = {
                     myField = "testing field"
                 }
@@ -76,10 +92,80 @@ public class Playground {
                 
                 return myString
                 """;
-        var parser = new LuaBytecodeParser(src, LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv());
+        var myEnv = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
+        var parser = new LuaBytecodeParser(src, myEnv);
         var rootNode = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, parser).getNode(0);
         Object result = rootNode.getCallTarget().call((Object) new Object[]{" and more", ", maybe"});
         String strified = result instanceof Object[] rarr ? Arrays.toString(rarr) : Objects.toString(result);
         System.out.println("\nJAVA RESULT: " + strified);
+    }
+
+
+    @Test
+    public void upValues() {
+        String src = """
+                local constUp = "i am a constant string"
+                local function pConstUp()
+                    print(constUp)
+                end
+                pConstUp()
+                print()
+                
+                local mutUp = "i am the original mutable string"
+                local function pMutUp()
+                    print(mutUp)
+                end
+                pMutUp()
+                mutUp = "i am the altered mutable string"
+                pMutUp()
+                print()
+                
+                """;
+
+        var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
+        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(src, env))
+                .getNode(0).wrapNoCaptures();
+        rootFunc.call();
+    }
+
+    @Test
+    public void awfyHarnessBug() {
+        runLua("""
+                local function sayHi()
+                    print("hi")
+                end
+                local tbl = {
+                    field = "value"
+                }
+                function tbl:doTheThing()
+                    print(self.field)
+                    sayHi()
+                end
+                tbl:doTheThing()
+                """);
+    }
+
+    public static Object runLua(String src) {
+        var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
+        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(src, env))
+                .getNode(0).wrapNoCaptures();
+        try {
+            var result = rootFunc.call();
+            return result;
+        } catch (LuaExitException exit) {
+            // this is a normal exit, we quit executing
+            return exit.status;
+        } catch (LuaError error) {
+            System.err.println("%s\n%s".formatted(
+                    LGlobals.tostring(error.msg),
+                    semiNiceTruffleStackFormat(error)));
+            throw error;
+        }
+    }
+
+    public static String semiNiceTruffleStackFormat(LuaError error) {
+        return TruffleStackTrace.getStackTrace(error).stream()
+                .map(e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + " := " + e)
+                .collect(Collectors.joining("\n"));
     }
 }

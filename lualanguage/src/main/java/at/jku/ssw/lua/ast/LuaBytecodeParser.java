@@ -4,11 +4,13 @@ import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.ast.AST.*;
 import at.jku.ssw.lua.parsing.LocalVariable;
+import at.jku.ssw.lua.parsing.LocalVariable.LocalVariableAccessor;
 import at.jku.ssw.lua.parsing.LuaParser;
 import at.jku.ssw.lua.parsing.Token;
 import at.jku.ssw.lua.parsing.TokenType;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaMetaObject;
+import at.jku.ssw.lua.types.UpvalueBox;
 import at.jku.ssw.lua.utils.Tuple;
 import com.oracle.truffle.api.bytecode.BytecodeLabel;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
@@ -46,21 +48,41 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             rootContext.push(new RootContext());
             var accessors = functionDefNode.accessors();
             for (int i = 0; i < accessors.length; i++) {
-                LocalVariable variable = accessors[i].getVariable();
+                LocalVariableAccessor access = accessors[i];
+                if (access.isArgument()) {
+                    // we do not need to make constant arguments mutable
+                    continue;
+                }
                 // BytecodeLocal local = b.createLocal(variable.name, variable);
                 BytecodeLocal local = b.createLocal();
-                variable.initDeclared(local);
+                access.getVariable().initDeclared(local);
                 b.beginStoreLocal(local);
                 b.emitLoadArgument(i);
                 b.endStoreLocal();
             }
             functionDefNode.body().accept(this);
             rootContext.pop();
-            LuaBytecodeRootNode lFunc = b.endRoot();
-            lFunc.setConstants(functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, "__generated.by.parser__");
+            LuaBytecodeRootNode lFunc = b.endRoot().setConstants(functionDefNode.captures().length > 0,
+                    functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, "__generated.by.parser__");
             if (!functionDefNode.isChunk()) {
-                // if this is not the root function, we put a function reference on the operand stack
+                // if this is not the root function, we create a closure and put it on the operand stack
+                b.beginCreateClosure();
                 b.emitLoadConstant(lFunc);
+                // load variables to capture without unboxing
+                for (var c : functionDefNode.captures()) {
+                    if (c.isUpvalue()) {
+                        b.beginTryExtractSingleFromMultiValue(c.getCaptureIdx());
+                        b.emitLoadArgument(0);
+                        b.endTryExtractSingleFromMultiValue();
+                    } else {
+                        if (c.isArgument()) {
+                            b.emitLoadArgument(c.getVariable().argIdx);
+                        } else {
+                            b.emitLoadLocal(c.getVariable().getDeclared());
+                        }
+                    }
+                }
+                b.endCreateClosure();
             }
         }
 
@@ -170,6 +192,11 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             LocalVariable myVar = localDeclarationNode.local().getVariable();
             BytecodeLocal bcLocal = b.createLocal();
             myVar.initDeclared(bcLocal);
+            if (myVar.isBoxed()) {
+                b.beginStoreLocal(bcLocal);
+                b.emitBuiltinSupplier(() -> new UpvalueBox());
+                b.endStoreLocal();
+            }
             if (myVar.isClosable) {
                 // init this variable with nil
                 b.beginStoreLocal(bcLocal);
@@ -188,11 +215,11 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             AST[] expressions = assignmentNode.expressions();
             if (locations.length == 1) {
                 // prepare the assignment
-                BytecodeLocal local = locations[0] instanceof LocalAccessNode localAccess
-                        ? localAccess.local().getVariable().getDeclared()
+                LocalVariableAccessor local = locations[0] instanceof LocalAccessNode localAccess
+                        ? localAccess.local()
                         : null;
                 if (local != null) {
-                    b.beginStoreLocal(local);
+                    beginStoreLuaLocal(local);
                 } else {
                     IndexedAccessNode access = (IndexedAccessNode) locations[0];
                     b.beginIndexedStore();
@@ -225,7 +252,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
                 // do the assignment
                 if (local != null) {
-                    b.endStoreLocal();
+                    endStoreLuaLocal(local);
                 } else {
                     b.endIndexedStore();
                 }
@@ -266,9 +293,10 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                     int preppedIdx = 0;
                     for (int i = 0; i < locations.length; i++) {
                         if (locations[i] instanceof LocalAccessNode local) {
-                            boolean shouldBeClosable = local.local().getVariable().isClosable;
+                            LocalVariableAccessor lAccess = local.local();
+                            boolean shouldBeClosable = lAccess.getVariable().isClosable;
                             // local store
-                            b.beginStoreLocal(local.local().getVariable().getDeclared());
+                            beginStoreLuaLocal(lAccess);
                             if (shouldBeClosable) {
                                 b.beginCheckClosable();
                             }
@@ -278,7 +306,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                             if (shouldBeClosable) {
                                 b.endCheckClosable();
                             }
-                            b.endStoreLocal();
+                            endStoreLuaLocal(lAccess);
                         } else {
                             // indexed set into prepared table/key
                             b.beginIndexedStore();
@@ -313,11 +341,12 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                     b.endStoreLocal();
                     // store locals from stash
                     for (int i = 0; i < locations.length; i++) {
-                        b.beginStoreLocal(((LocalAccessNode) locations[i]).local().getVariable().getDeclared());
+                        LocalVariableAccessor lAccess = ((LocalAccessNode) locations[i]).local();
+                        beginStoreLuaLocal(lAccess);
                         b.beginTryExtractSingleFromMultiValue(i);
                         b.emitLoadLocal(multiStash);
                         b.endTryExtractSingleFromMultiValue();
-                        b.endStoreLocal();
+                        endStoreLuaLocal(lAccess);
                     }
                     b.endBlock();
                 }
@@ -432,7 +461,34 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
         @Override
         public void visitLocalAccess(LocalAccessNode localAccessNode) {
-            b.emitLoadLocal(localAccessNode.local().getVariable().getDeclared());
+            LocalVariableAccessor accessor = localAccessNode.local();
+            LocalVariable lVar = accessor.getVariable();
+            if (accessor.isUpvalue()) {
+                if (lVar.isBoxed()) {
+                    b.beginLoadBoxed();
+                    b.beginTryExtractSingleFromMultiValue(accessor.getCaptureIdx());
+                    b.emitLoadArgument(0);
+                    b.endTryExtractSingleFromMultiValue();
+                    b.endLoadBoxed();
+                } else {
+                    b.beginTryExtractSingleFromMultiValue(accessor.getCaptureIdx());
+                    b.emitLoadArgument(0);
+                    b.endTryExtractSingleFromMultiValue();
+                }
+            } else {
+                if (lVar.isBoxed()) {
+                    // boxed implies written implies not argument load
+                    b.beginLoadBoxed();
+                    b.emitLoadLocal(lVar.getDeclared());
+                    b.endLoadBoxed();
+                } else {
+                    if (accessor.isArgument()) {
+                        b.emitLoadArgument(lVar.argIdx);
+                    } else {
+                        b.emitLoadLocal(lVar.getDeclared());
+                    }
+                }
+            }
         }
 
         @Override
@@ -630,7 +686,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             binaryOp.right().accept(this);
         }
 
-        private void emitClose(LocalVariable.LocalVariableAccessor toClose, boolean isError) {
+        private void emitClose(LocalVariableAccessor toClose, boolean isError) {
             /*-
              * FINALLY:
              * if toClose then
@@ -663,6 +719,33 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             b.endIfThen();
         }
 
+        private void beginStoreLuaLocal(LocalVariableAccessor accessor) {
+            LocalVariable lVar = accessor.getVariable();
+            if (accessor.isUpvalue()) {
+                // writing to an upvalue is ALWAYS boxed
+                assert lVar.isBoxed();
+                b.beginStoreBoxed();
+                b.beginTryExtractSingleFromMultiValue(accessor.getCaptureIdx());
+                b.emitLoadArgument(0);
+                b.endTryExtractSingleFromMultiValue();
+            } else {
+                if (lVar.isBoxed()) {
+                    b.beginStoreBoxed();
+                    b.emitLoadLocal(lVar.getDeclared());
+                } else {
+                    b.beginStoreLocal(lVar.getDeclared());
+                }
+            }
+        }
+
+        private void endStoreLuaLocal(LocalVariableAccessor accessor) {
+            if (accessor.getVariable().isBoxed()) {
+                b.endStoreBoxed();
+            } else {
+                b.endStoreLocal();
+            }
+        }
+
         private boolean canBeMultiValue(AST node) {
             return node instanceof FunctionCallNode || node instanceof LocalAccessNode l && l.local().getVariable().name.equals("...") || node instanceof AdjustNumberOfValuesNode adjust && adjust.requested() != 1;
         }
@@ -676,7 +759,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
         }
 
         private static final class BlockContext {
-            final Stack<LocalVariable.LocalVariableAccessor> toClose = new Stack<>();
+            final Stack<LocalVariableAccessor> toClose = new Stack<>();
         }
     }
 }
