@@ -138,7 +138,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         // TODO cache that stuff
-        @Specialization
+        @Specialization(guards = "false")
         public static Object doMeta(LuaMetaObject metaObject, @Variadic Object[] arguments,
                                     @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             Object curObj = metaObject;
@@ -161,6 +161,10 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         public static Object doError(Object callable, @Variadic Object[] arguments) {
             throw new LuaError("attempt to call a '%s' value".formatted(luaTypeOf(callable)));
+        }
+
+        public static Object doGeneral(Object callable, Object... arguments) {
+            throw new RuntimeException("GENERAL EXTERNAL CALL NOT SUPPORTED YET");
         }
 
         public static Object[] adjustArguments(final Object[] captures, final boolean hasParamsArg, final int cnt, final Object[] arguments) {

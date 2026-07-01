@@ -47,8 +47,9 @@ public class LuaEnvFactory {
         // ipairs
         env.writeHashEntry("load", wrap(LGlobals::load, "load"), lib);
         // loadfile
-        // next
-        // pairs
+        LuaFunction luaNext = wrap(LGlobals::next, "next");
+        env.writeHashEntry("next", luaNext, lib);
+        env.writeHashEntry("pairs", LGlobals.pairs(luaNext), lib);
         env.writeHashEntry("pcall", pcall(env), lib);
         env.writeHashEntry("print", wrapVariadicVoid(LGlobals::print, "print"), lib);
         env.writeHashEntry("rawequal", wrap(LGlobals::rawequal, "rawequal"), lib);

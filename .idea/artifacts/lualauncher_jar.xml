@@ -1,0 +1,14 @@
+<component name="ArtifactManager">
+  <artifact type="jar" name="lualauncher:jar">
+    <output-path>$PROJECT_DIR$/out/artifacts/lualauncher_jar</output-path>
+    <root id="archive" name="lualauncher.jar">
+      <element id="module-output" name="lualauncher" />
+      <element id="module-output" name="lualanguage" />
+      <element id="extracted-dir" path="$MAVEN_REPOSITORY$/org/graalvm/sdk/nativeimage/24.2.0/nativeimage-24.2.0.jar" path-in-jar="/" />
+      <element id="extracted-dir" path="$MAVEN_REPOSITORY$/org/graalvm/sdk/word/24.2.0/word-24.2.0.jar" path-in-jar="/" />
+      <element id="extracted-dir" path="$MAVEN_REPOSITORY$/org/graalvm/polyglot/polyglot/24.2.0/polyglot-24.2.0.jar" path-in-jar="/" />
+      <element id="extracted-dir" path="$MAVEN_REPOSITORY$/org/graalvm/truffle/truffle-api/24.2.0/truffle-api-24.2.0.jar" path-in-jar="/" />
+      <element id="extracted-dir" path="$MAVEN_REPOSITORY$/org/graalvm/sdk/collections/24.2.0/collections-24.2.0.jar" path-in-jar="/" />
+    </root>
+  </artifact>
+</component>

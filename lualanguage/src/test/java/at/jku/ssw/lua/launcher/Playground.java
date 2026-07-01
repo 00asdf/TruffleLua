@@ -145,6 +145,45 @@ public class Playground {
                 """);
     }
 
+    @Test
+    public void internalNextTest() {
+        var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
+        var kv = LGlobals.next(env, "print");
+        int a = 0;
+    }
+
+    @Test
+    public void desugaredForLoop() {
+        runLua("""
+                local tbl = {
+                    key_a = 1,
+                    key_b = 2,
+                    [1000] = 3,
+                }
+                local n, t, k = pairs(tbl)
+                local v
+                k, v = n(t, k)
+                while k ~= nil do
+                    print(k, v)
+                    k, v = n(t, k)
+                end
+                """);
+    }
+
+    @Test
+    public void nextTest() {
+        runLua("""
+                local tbl = {
+                    key_a = 1,
+                    key_b = 2,
+                    [100] = 3,
+                }
+                for k, v in pairs(tbl) do
+                    print(k, v)
+                end
+                """);
+    }
+
     public static Object runLua(String src) {
         var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
         var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(src, env))

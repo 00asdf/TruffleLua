@@ -6,8 +6,6 @@
 
 ### builtins
 
-- next
-- pairs
 - math
 - table primitives
 - string stuff
