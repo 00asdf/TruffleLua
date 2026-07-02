@@ -294,10 +294,7 @@ public class LGlobals {
                             if pkg ~= nil then
                                 return pkg
                             end
-                            -- TODO change this to a propper for loop
-                            -- for idx, searchFunc in pairs(searchers) do
-                            --     local loader, ldrData = searchFunc()
-                            for i = 1, 2 do
+                            for i = 1, #searchers do
                                 local loader, ldrData = searchers[i](modname)
                                 if loader ~= nil then
                                     pkg = loader(modname, ldrData)
@@ -385,8 +382,7 @@ public class LGlobals {
                         getter.type().erase(), // Signature of method Function.apply after type erasure
                         getter, // MethodHandle
                         getter.type()); //Actual signature of getter
-                var lambda = (Function<P, R>) site.getTarget().invokeExact();
-                return lambda;
+                return (Function<P, R>) site.getTarget().invokeExact();
             } catch (final Exception e) {
                 throw new RuntimeException(e);
             } catch (final Throwable e) {

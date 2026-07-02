@@ -96,7 +96,6 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                 statement.accept(this);
             }
             if (blockNode.isLexicalBlock()) {
-                b.endBlock();
                 BlockContext bctx = rootContext.peek().blocks.pop();
                 var toClose = bctx.toClose;
                 while (!toClose.isEmpty()) {
@@ -109,6 +108,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                     b.endBlock();
                     b.endTryCatchOtherwise();
                 }
+                b.endBlock();
             }
         }
 
@@ -695,7 +695,9 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
              */
             BytecodeLocal bcLocal = toClose.getVariable().getDeclared();
             b.beginIfThen(); // if toClose then
+            b.beginToBoolean();
             b.emitLoadLocal(bcLocal); // toClose
+            b.endToBoolean();
             b.beginFunctionCall(); // __close(...)
             b.beginRawTableAccess("table as metatable expected, got %s"); // mtbl.__close
             b.beginBuiltinFunction(closable -> { // getmetatable(toClose)

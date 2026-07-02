@@ -138,7 +138,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         // TODO cache that stuff
-        @Specialization(guards = "false")
+        @Specialization(guards = "isMetaCall(metaObject, lib)")
         public static Object doMeta(LuaMetaObject metaObject, @Variadic Object[] arguments,
                                     @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             Object curObj = metaObject;
@@ -164,7 +164,22 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         public static Object doGeneral(Object callable, Object... arguments) {
+            // TODO
             throw new RuntimeException("GENERAL EXTERNAL CALL NOT SUPPORTED YET");
+        }
+
+        public static boolean isMetaCall(LuaMetaObject metaObject, DynamicObjectLibrary lib) {
+            if (!metaObject.hasMetatable() || !lib.containsKey(metaObject.getMetatable(), "__call")) {
+                return false;
+            }
+            Object cur = metaObject.getMetatable().readHashValue("__call", lib);
+            while (!(cur instanceof LuaFunction) &&
+                    cur instanceof LuaMetaObject lm &&
+                    lm.hasMetatable() &&
+                    lib.containsKey(lm.getMetatable(), "__call")) {
+                cur = lm.getMetatable().readHashValue("__call", lib);
+            }
+            return cur != null;
         }
 
         public static Object[] adjustArguments(final Object[] captures, final boolean hasParamsArg, final int cnt, final Object[] arguments) {

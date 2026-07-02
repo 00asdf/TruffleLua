@@ -6,7 +6,6 @@ import at.jku.ssw.lua.LuaEnvFactory;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.stdlib.LGlobals;
-import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaExitException;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
@@ -160,23 +159,26 @@ public class Playground {
                     key_b = 2,
                     [1000] = 3,
                 }
-                local n, t, k = pairs(tbl)
-                local v
-                k, v = n(t, k)
-                while k ~= nil do
-                    print(k, v)
+                do
+                    local n, t, k = pairs(tbl)
+                    local finisher<close> = nil
+                    local v = nil
                     k, v = n(t, k)
+                    while k ~= nil do
+                        print(k, v)
+                        k, v = n(t, k)
+                    end
                 end
                 """);
     }
 
     @Test
-    public void nextTest() {
+    public void foreachTest() {
         runLua("""
                 local tbl = {
                     key_a = 1,
                     key_b = 2,
-                    [100] = 3,
+                    [1000] = 3,
                 }
                 for k, v in pairs(tbl) do
                     print(k, v)
@@ -194,15 +196,15 @@ public class Playground {
         } catch (LuaExitException exit) {
             // this is a normal exit, we quit executing
             return exit.status;
-        } catch (LuaError error) {
+        } catch (Exception error) {
             System.err.println("%s\n%s".formatted(
-                    LGlobals.tostring(error.msg),
+                    LGlobals.tostring(error.getMessage()),
                     semiNiceTruffleStackFormat(error)));
             throw error;
         }
     }
 
-    public static String semiNiceTruffleStackFormat(LuaError error) {
+    public static String semiNiceTruffleStackFormat(Exception error) {
         return TruffleStackTrace.getStackTrace(error).stream()
                 .map(e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + " := " + e)
                 .collect(Collectors.joining("\n"));
