@@ -1,9 +1,8 @@
 package at.jku.ssw.lua;
 
-import at.jku.ssw.lua.parsing.LuaLexer;
-import at.jku.ssw.lua.parsing.LuaParsingException;
 import at.jku.ssw.lua.stdlib.LGlobals;
 import at.jku.ssw.lua.types.*;
+import at.jku.ssw.lua.utils.BcOpUtils;
 import at.jku.ssw.lua.utils.QuadFunction;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -12,6 +11,7 @@ import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.bytecode.*;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
+import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.library.CachedLibrary;
@@ -23,6 +23,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.*;
 
+import static at.jku.ssw.lua.utils.BcOpUtils.*;
 import static at.jku.ssw.lua.utils.Singletons.EMPTY_OBJ_ARRAY;
 
 @GenerateBytecode(languageClass = LuaLanguage.class)
@@ -164,8 +165,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         public static Object doGeneral(Object callable, Object... arguments) {
-            // TODO
-            throw new RuntimeException("GENERAL EXTERNAL CALL NOT SUPPORTED YET");
+            if (callable instanceof LuaFunction func) {
+                return doIndirect(func, arguments);
+            } else if (callable instanceof LuaMetaObject meta && isMetaCall(meta, DynamicObjectLibrary.getUncached())) {
+                return doMeta(meta, arguments, DynamicObjectLibrary.getUncached());
+            } else {
+                return doError(callable, arguments);
+            }
         }
 
         public static boolean isMetaCall(LuaMetaObject metaObject, DynamicObjectLibrary lib) {
@@ -551,15 +557,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static String doGeneral(Object left, Object right) {
-            if ((left instanceof String || left instanceof Number) && (right instanceof String || right instanceof Number)) {
-                return String.valueOf(left) + right;
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__concat", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to concatenate a %s value".formatted(
+                        luaTypeOf(left instanceof String || left instanceof Number ? right : left)));
             }
-            // TODO do metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to concatenate a %s value".formatted(
-                    luaTypeOf(left instanceof String || left instanceof Number ? right : left)));
         }
     }
 
@@ -588,16 +593,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static boolean doGeneral(Object left, Object right) {
-            if (left instanceof Number nl && right instanceof Number nr) {
-                return doNumbers(nl, nr);
-            } else if (left instanceof String sl && right instanceof String sr) {
-                return doStrings(sl, sr);
+        public static boolean doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__lt", left, right, lib);
+            if (callable != null) {
+                return isTruthy(adjustToOneValue(FunctionCall.doGeneral(callable, left, right)));
+            } else {
+                throw new LuaError("attempt to compare %s with %s".formatted(luaTypeOf(left), luaTypeOf(right)));
             }
-            // TODO do metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to compare %s with %s".formatted(luaTypeOf(left), luaTypeOf(right)));
         }
     }
 
@@ -626,16 +628,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static boolean doGeneral(Object left, Object right) {
-            if (left instanceof Number nl && right instanceof Number nr) {
-                return doNumbers(nl, nr);
-            } else if (left instanceof String sl && right instanceof String sr) {
-                return doStrings(sl, sr);
+        public static boolean doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__le", left, right, lib);
+            if (callable != null) {
+                return isTruthy(adjustToOneValue(FunctionCall.doGeneral(callable, left, right)));
+            } else {
+                throw new LuaError("attempt to compare %s with %s".formatted(luaTypeOf(left), luaTypeOf(right)));
             }
-            // TODO do metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to compare %s with %s".formatted(luaTypeOf(left), luaTypeOf(right)));
         }
     }
 
@@ -659,13 +658,18 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static boolean doGeneral(Object left, Object right) {
-            // TODO do metatable
-            return Objects.equals(left, right);
+        public static boolean doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__eq", left, right, lib);
+            if (callable != null) {
+                return isTruthy(adjustToOneValue(FunctionCall.doGeneral(callable, left, right)));
+            } else {
+                return Objects.equals(left, right);
+            }
         }
     }
 
     @Operation
+    @ImportStatic(BcOpUtils.class)
     public static final class BitwiseOr {
         @Specialization
         public static long doLongs(long left, long right) {
@@ -678,26 +682,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            if (left instanceof Number nl && right instanceof Number nr) {
-                if (isIntCoercible(nl) && isIntCoercible(nr)) {
-                    return doNumbers(nl, nr);
-                } else {
-                    throw new LuaError("number has no integer representation");
-                }
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__bor", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
+                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
             }
-            // TODO do metatable
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                    luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
-        }
-
-        public static boolean isIntCoercible(Number number) {
-            return number != null && (number instanceof Long || number.doubleValue() == number.longValue());
         }
     }
 
     @Operation
+    @ImportStatic(BcOpUtils.class)
     public static final class BitwiseXor {
         @Specialization
         public static long doLongs(long left, long right) {
@@ -710,26 +707,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            if (left instanceof Number nl && right instanceof Number nr) {
-                if (isIntCoercible(nl) && isIntCoercible(nr)) {
-                    return doNumbers(nl, nr);
-                } else {
-                    throw new LuaError("number has no integer representation");
-                }
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__bxor", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
+                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
             }
-            // TODO do metatable
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                    luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
-        }
-
-        public static boolean isIntCoercible(Number number) {
-            return number != null && (number instanceof Long || number.doubleValue() == number.longValue());
         }
     }
 
     @Operation
+    @ImportStatic(BcOpUtils.class)
     public static final class BitwiseAnd {
         @Specialization
         public static long doLongs(long left, long right) {
@@ -742,26 +732,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            if (left instanceof Number nl && right instanceof Number nr) {
-                if (isIntCoercible(nl) && isIntCoercible(nr)) {
-                    return doNumbers(nl, nr);
-                } else {
-                    throw new LuaError("number has no integer representation");
-                }
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__band", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
+                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
             }
-            // TODO do metatable
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                    luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
-        }
-
-        public static boolean isIntCoercible(Number number) {
-            return number != null && (number instanceof Long || number.doubleValue() == number.longValue());
         }
     }
 
     @Operation
+    @ImportStatic(BcOpUtils.class)
     public static final class BitwiseShl {
         @Specialization
         public static long doLongs(long left, long right) {
@@ -774,26 +757,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            if (left instanceof Number nl && right instanceof Number nr) {
-                if (isIntCoercible(nl) && isIntCoercible(nr)) {
-                    return doNumbers(nl, nr);
-                } else {
-                    throw new LuaError("number has no integer representation");
-                }
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__shl", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
+                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
             }
-            // TODO do metatable
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                    luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
-        }
-
-        public static boolean isIntCoercible(Number number) {
-            return number != null && (number instanceof Long || number.doubleValue() == number.longValue());
         }
     }
 
     @Operation
+    @ImportStatic(BcOpUtils.class)
     public static final class BitwiseShr {
         @Specialization
         public static long doLongs(long left, long right) {
@@ -806,22 +782,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            if (left instanceof Number nl && right instanceof Number nr) {
-                if (isIntCoercible(nl) && isIntCoercible(nr)) {
-                    return doNumbers(nl, nr);
-                } else {
-                    throw new LuaError("number has no integer representation");
-                }
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaBinary("__shr", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
+                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
             }
-            // TODO do metatable
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                    luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
-        }
-
-        public static boolean isIntCoercible(Number number) {
-            return number != null && (number instanceof Long || number.doubleValue() == number.longValue());
         }
     }
 
@@ -848,48 +816,36 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            // try coercing strings to numbers
-            Number numL, numR;
-            if (left instanceof Number nl) {
-                numL = nl;
-            } else if (left instanceof String sl) {
-                numL = coerceStringToNumber(sl);
-            } else {
-                numL = null;
-            }
-            if (numL != numL) {
-                if (right instanceof Number nr) {
-                    numR = nr;
-                } else if (right instanceof String sr) {
-                    numR = coerceStringToNumber(sr);
-                } else {
-                    numR = null;
-                }
-            } else {
-                numR = null;
-            }
-            // if the coercion was successful, do the operation
-            if (numL != null && numR != null) {
-                if (numL instanceof Long ll) {
-                    if (numR instanceof Long lr) {
-                        return doLongs(ll, lr);
-                    } else {
-                        return doLD(ll, (Double) numR);
-                    }
-                } else {
-                    Double dl = (Double) numL;
-                    if (numR instanceof Long lr) {
-                        return doDL(dl, lr);
-                    } else {
-                        doDoubles(dl, (Double) numR);
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            // try string case
+            if (possiblyNumCoercibleBinary(left, right)) {
+                Number numL = tryCoerceToNumber(left);
+                if (numL != null) {
+                    Number numR = tryCoerceToNumber(right);
+                    if (numR != null) {
+                        if (numL instanceof Long ll) {
+                            if (numR instanceof Long lr) {
+                                doLongs(ll, lr);
+                            } else {
+                                doLD(ll, numR.doubleValue());
+                            }
+                        } else {
+                            if (numR instanceof Long lr) {
+                                doDL(numL.doubleValue(), lr);
+                            } else {
+                                doDoubles(numL.doubleValue(), numR.doubleValue());
+                            }
+                        }
                     }
                 }
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to add a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            // attempt meta or fail
+            Object callable = resolveMetaBinary("__add", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to add a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            }
         }
     }
 
@@ -916,48 +872,36 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            // try coercing strings to numbers
-            Number numL, numR;
-            if (left instanceof Number nl) {
-                numL = nl;
-            } else if (left instanceof String sl) {
-                numL = coerceStringToNumber(sl);
-            } else {
-                numL = null;
-            }
-            if (numL != numL) {
-                if (right instanceof Number nr) {
-                    numR = nr;
-                } else if (right instanceof String sr) {
-                    numR = coerceStringToNumber(sr);
-                } else {
-                    numR = null;
-                }
-            } else {
-                numR = null;
-            }
-            // if the coercion was successful, do the operation
-            if (numL != null && numR != null) {
-                if (numL instanceof Long ll) {
-                    if (numR instanceof Long lr) {
-                        return doLongs(ll, lr);
-                    } else {
-                        return doLD(ll, (Double) numR);
-                    }
-                } else {
-                    Double dl = (Double) numL;
-                    if (numR instanceof Long lr) {
-                        return doDL(dl, lr);
-                    } else {
-                        doDoubles(dl, (Double) numR);
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            // try string case
+            if (possiblyNumCoercibleBinary(left, right)) {
+                Number numL = tryCoerceToNumber(left);
+                if (numL != null) {
+                    Number numR = tryCoerceToNumber(right);
+                    if (numR != null) {
+                        if (numL instanceof Long ll) {
+                            if (numR instanceof Long lr) {
+                                doLongs(ll, lr);
+                            } else {
+                                doLD(ll, numR.doubleValue());
+                            }
+                        } else {
+                            if (numR instanceof Long lr) {
+                                doDL(numL.doubleValue(), lr);
+                            } else {
+                                doDoubles(numL.doubleValue(), numR.doubleValue());
+                            }
+                        }
                     }
                 }
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to sub a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            // attempt meta or fail
+            Object callable = resolveMetaBinary("__sub", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to sub a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            }
         }
     }
 
@@ -984,48 +928,36 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            // try coercing strings to numbers
-            Number numL, numR;
-            if (left instanceof Number nl) {
-                numL = nl;
-            } else if (left instanceof String sl) {
-                numL = coerceStringToNumber(sl);
-            } else {
-                numL = null;
-            }
-            if (numL != numL) {
-                if (right instanceof Number nr) {
-                    numR = nr;
-                } else if (right instanceof String sr) {
-                    numR = coerceStringToNumber(sr);
-                } else {
-                    numR = null;
-                }
-            } else {
-                numR = null;
-            }
-            // if the coercion was successful, do the operation
-            if (numL != null && numR != null) {
-                if (numL instanceof Long ll) {
-                    if (numR instanceof Long lr) {
-                        return doLongs(ll, lr);
-                    } else {
-                        return doLD(ll, (Double) numR);
-                    }
-                } else {
-                    Double dl = (Double) numL;
-                    if (numR instanceof Long lr) {
-                        return doDL(dl, lr);
-                    } else {
-                        doDoubles(dl, (Double) numR);
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            // try string case
+            if (possiblyNumCoercibleBinary(left, right)) {
+                Number numL = tryCoerceToNumber(left);
+                if (numL != null) {
+                    Number numR = tryCoerceToNumber(right);
+                    if (numR != null) {
+                        if (numL instanceof Long ll) {
+                            if (numR instanceof Long lr) {
+                                doLongs(ll, lr);
+                            } else {
+                                doLD(ll, numR.doubleValue());
+                            }
+                        } else {
+                            if (numR instanceof Long lr) {
+                                doDL(numL.doubleValue(), lr);
+                            } else {
+                                doDoubles(numL.doubleValue(), numR.doubleValue());
+                            }
+                        }
                     }
                 }
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to mul a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            // attempt meta or fail
+            Object callable = resolveMetaBinary("__mul", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to mul a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            }
         }
     }
 
@@ -1052,48 +984,36 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            // try coercing strings to numbers
-            Number numL, numR;
-            if (left instanceof Number nl) {
-                numL = nl;
-            } else if (left instanceof String sl) {
-                numL = coerceStringToNumber(sl);
-            } else {
-                numL = null;
-            }
-            if (numL != numL) {
-                if (right instanceof Number nr) {
-                    numR = nr;
-                } else if (right instanceof String sr) {
-                    numR = coerceStringToNumber(sr);
-                } else {
-                    numR = null;
-                }
-            } else {
-                numR = null;
-            }
-            // if the coercion was successful, do the operation
-            if (numL != null && numR != null) {
-                if (numL instanceof Long ll) {
-                    if (numR instanceof Long lr) {
-                        return doLongs(ll, lr);
-                    } else {
-                        return doLD(ll, (Double) numR);
-                    }
-                } else {
-                    Double dl = (Double) numL;
-                    if (numR instanceof Long lr) {
-                        return doDL(dl, lr);
-                    } else {
-                        doDoubles(dl, (Double) numR);
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            // try string case
+            if (possiblyNumCoercibleBinary(left, right)) {
+                Number numL = tryCoerceToNumber(left);
+                if (numL != null) {
+                    Number numR = tryCoerceToNumber(right);
+                    if (numR != null) {
+                        if (numL instanceof Long ll) {
+                            if (numR instanceof Long lr) {
+                                doLongs(ll, lr);
+                            } else {
+                                doLD(ll, numR.doubleValue());
+                            }
+                        } else {
+                            if (numR instanceof Long lr) {
+                                doDL(numL.doubleValue(), lr);
+                            } else {
+                                doDoubles(numL.doubleValue(), numR.doubleValue());
+                            }
+                        }
                     }
                 }
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to div a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            // attempt meta or fail
+            Object callable = resolveMetaBinary("__div", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to div a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            }
         }
     }
 
@@ -1120,48 +1040,36 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            // try coercing strings to numbers
-            Number numL, numR;
-            if (left instanceof Number nl) {
-                numL = nl;
-            } else if (left instanceof String sl) {
-                numL = coerceStringToNumber(sl);
-            } else {
-                numL = null;
-            }
-            if (numL != numL) {
-                if (right instanceof Number nr) {
-                    numR = nr;
-                } else if (right instanceof String sr) {
-                    numR = coerceStringToNumber(sr);
-                } else {
-                    numR = null;
-                }
-            } else {
-                numR = null;
-            }
-            // if the coercion was successful, do the operation
-            if (numL != null && numR != null) {
-                if (numL instanceof Long ll) {
-                    if (numR instanceof Long lr) {
-                        return doLongs(ll, lr);
-                    } else {
-                        return doLD(ll, (Double) numR);
-                    }
-                } else {
-                    Double dl = (Double) numL;
-                    if (numR instanceof Long lr) {
-                        return doDL(dl, lr);
-                    } else {
-                        doDoubles(dl, (Double) numR);
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            // try string case
+            if (possiblyNumCoercibleBinary(left, right)) {
+                Number numL = tryCoerceToNumber(left);
+                if (numL != null) {
+                    Number numR = tryCoerceToNumber(right);
+                    if (numR != null) {
+                        if (numL instanceof Long ll) {
+                            if (numR instanceof Long lr) {
+                                doLongs(ll, lr);
+                            } else {
+                                doLD(ll, numR.doubleValue());
+                            }
+                        } else {
+                            if (numR instanceof Long lr) {
+                                doDL(numL.doubleValue(), lr);
+                            } else {
+                                doDoubles(numL.doubleValue(), numR.doubleValue());
+                            }
+                        }
                     }
                 }
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to idiv a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            // attempt meta or fail
+            Object callable = resolveMetaBinary("__idiv", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to idiv a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            }
         }
     }
 
@@ -1188,48 +1096,36 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            // try coercing strings to numbers
-            Number numL, numR;
-            if (left instanceof Number nl) {
-                numL = nl;
-            } else if (left instanceof String sl) {
-                numL = coerceStringToNumber(sl);
-            } else {
-                numL = null;
-            }
-            if (numL != numL) {
-                if (right instanceof Number nr) {
-                    numR = nr;
-                } else if (right instanceof String sr) {
-                    numR = coerceStringToNumber(sr);
-                } else {
-                    numR = null;
-                }
-            } else {
-                numR = null;
-            }
-            // if the coercion was successful, do the operation
-            if (numL != null && numR != null) {
-                if (numL instanceof Long ll) {
-                    if (numR instanceof Long lr) {
-                        return doLongs(ll, lr);
-                    } else {
-                        return doLD(ll, (Double) numR);
-                    }
-                } else {
-                    Double dl = (Double) numL;
-                    if (numR instanceof Long lr) {
-                        return doDL(dl, lr);
-                    } else {
-                        doDoubles(dl, (Double) numR);
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            // try string case
+            if (possiblyNumCoercibleBinary(left, right)) {
+                Number numL = tryCoerceToNumber(left);
+                if (numL != null) {
+                    Number numR = tryCoerceToNumber(right);
+                    if (numR != null) {
+                        if (numL instanceof Long ll) {
+                            if (numR instanceof Long lr) {
+                                doLongs(ll, lr);
+                            } else {
+                                doLD(ll, numR.doubleValue());
+                            }
+                        } else {
+                            if (numR instanceof Long lr) {
+                                doDL(numL.doubleValue(), lr);
+                            } else {
+                                doDoubles(numL.doubleValue(), numR.doubleValue());
+                            }
+                        }
                     }
                 }
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to mod a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            // attempt meta or fail
+            Object callable = resolveMetaBinary("__mod", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to mod a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            }
         }
     }
 
@@ -1256,48 +1152,36 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object left, Object right) {
-            // try coercing strings to numbers
-            Number numL, numR;
-            if (left instanceof Number nl) {
-                numL = nl;
-            } else if (left instanceof String sl) {
-                numL = coerceStringToNumber(sl);
-            } else {
-                numL = null;
-            }
-            if (numL != numL) {
-                if (right instanceof Number nr) {
-                    numR = nr;
-                } else if (right instanceof String sr) {
-                    numR = coerceStringToNumber(sr);
-                } else {
-                    numR = null;
-                }
-            } else {
-                numR = null;
-            }
-            // if the coercion was successful, do the operation
-            if (numL != null && numR != null) {
-                if (numL instanceof Long ll) {
-                    if (numR instanceof Long lr) {
-                        return doLongs(ll, lr);
-                    } else {
-                        return doLD(ll, (Double) numR);
-                    }
-                } else {
-                    Double dl = (Double) numL;
-                    if (numR instanceof Long lr) {
-                        return doDL(dl, lr);
-                    } else {
-                        doDoubles(dl, (Double) numR);
+        public static Object doGeneral(Object left, Object right, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            // try string case
+            if (possiblyNumCoercibleBinary(left, right)) {
+                Number numL = tryCoerceToNumber(left);
+                if (numL != null) {
+                    Number numR = tryCoerceToNumber(right);
+                    if (numR != null) {
+                        if (numL instanceof Long ll) {
+                            if (numR instanceof Long lr) {
+                                doLongs(ll, lr);
+                            } else {
+                                doLD(ll, numR.doubleValue());
+                            }
+                        } else {
+                            if (numR instanceof Long lr) {
+                                doDL(numL.doubleValue(), lr);
+                            } else {
+                                doDoubles(numL.doubleValue(), numR.doubleValue());
+                            }
+                        }
                     }
                 }
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to pow a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            // attempt meta or fail
+            Object callable = resolveMetaBinary("__pow", left, right, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
+            } else {
+                throw new LuaError("attempt to pow a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+            }
         }
     }
 
@@ -1305,6 +1189,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
      * Unary operations
      */
     @Operation
+    @ImportStatic(BcOpUtils.class)
     public static final class BNot {
         @Specialization
         public static long doLong(long value) {
@@ -1317,25 +1202,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object value) {
-            if (value instanceof Long l) {
-                return doLong(l);
-            } else if (value instanceof Double d) {
-                if (isIntCoercible(d)) {
-                    return doDouble(d);
-                } else {
-                    CompilerDirectives.transferToInterpreterAndInvalidate();
-                    throw new LuaError("number has no integer representation");
-                }
+        public static Object doGeneral(Object value, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaUnary("__bnot", value, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, value));
+            } else {
+                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(luaTypeOf(value)));
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(luaTypeOf(value)));
-        }
-
-        public static boolean isIntCoercible(Number number) {
-            return number != null && (number instanceof Long || number.doubleValue() == number.longValue());
         }
     }
 
@@ -1352,25 +1225,22 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static Object doGeneral(Object value) {
-            if (value instanceof Long l) {
-                return doLong(l);
-            } else if (value instanceof Double d) {
-                return doDouble(d);
+        public static Object doGeneral(Object value, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaUnary("__unm", value, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, value));
+            } else {
+                throw new LuaError("attempt to unm a '%s'".formatted(luaTypeOf(value)));
             }
-            // TODO attempt metatable
-            // error
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            throw new LuaError("attempt to unm a '%s'".formatted(luaTypeOf(value)));
         }
     }
 
-    // TODO this is just a shitty quick and dirty implementation
     @Operation
     public static final class Len {
-        @Specialization
+        @Specialization(guards = "noMeta(tbl, metaLib)")
         public static long doTable(LuaTable tbl,
-                                   @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                                   @CachedLibrary(limit = "1") DynamicObjectLibrary metaLib,
+                                   @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
             return tbl.luaLength(lib);
         }
 
@@ -1380,8 +1250,17 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Fallback
-        public static long doError(Object obj) {
-            throw new LuaError("cannot calculate length of a '%s' value".formatted(luaTypeOf(obj)));
+        public static Object doGeneral(Object value, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+            Object callable = resolveMetaUnary("__unm", value, lib);
+            if (callable != null) {
+                return adjustToOneValue(FunctionCall.doGeneral(callable, value));
+            } else {
+                throw new LuaError("attempt to unm a '%s'".formatted(luaTypeOf(value)));
+            }
+        }
+
+        public static boolean noMeta(LuaTable tbl, DynamicObjectLibrary lib) {
+            return !tbl.hasMetatable() || !lib.containsKey(tbl, "__len");
         }
     }
 
@@ -1798,46 +1677,6 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @SuppressWarnings("unchecked")
         public static Object doCall(BiConsumer<?, ?> func, Object arg0, Object arg1) {
             ((BiConsumer<Object, Object>) func).accept(arg0, arg1);
-            return null;
-        }
-    }
-
-    /*
-     * Utility methods
-     */
-    public static Object tryCoerceKey(Object key) {
-        return key instanceof Double d && d.doubleValue() == d.longValue() ? d.longValue() : key;
-    }
-
-    public static String luaTypeOf(Object obj) {
-        return switch (obj) {
-            case null -> "nil";
-            case Boolean ignore -> "boolean";
-            case Number ignore -> "number";
-            case String ignore -> "string";
-            case LuaTable ignored -> "table";
-            case LuaFunction ignore -> "function";
-            // case LuaCoroutine ignored -> "thread";
-            case Object[] ignored -> "__multivalue__";
-            default -> "__unknown_type_[%s]__".formatted(obj.getClass().getName());
-        };
-    }
-
-    @CompilerDirectives.TruffleBoundary
-    public static Number coerceStringToNumber(String maybeNum) {
-        try {
-            if (maybeNum.startsWith("-")) {
-                LuaLexer.NumberParseResult res = LuaLexer.parseNumber(maybeNum.substring(1));
-                return res.lVal() == -1
-                        ? -res.dVal() // this is a double
-                        : -res.lVal(); // this is a long
-            } else {
-                LuaLexer.NumberParseResult res = LuaLexer.parseNumber(maybeNum);
-                return res.lVal() == -1
-                        ? res.dVal() // this is a double
-                        : res.lVal(); // this is a long
-            }
-        } catch (LuaParsingException ignore) {
             return null;
         }
     }

@@ -28,8 +28,8 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static at.jku.ssw.lua.LuaBytecodeRootNode.coerceStringToNumber;
-import static at.jku.ssw.lua.LuaBytecodeRootNode.luaTypeOf;
+import static at.jku.ssw.lua.utils.BcOpUtils.coerceStringToNumber;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LGlobals {
 

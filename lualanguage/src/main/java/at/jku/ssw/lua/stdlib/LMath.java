@@ -2,7 +2,7 @@ package at.jku.ssw.lua.stdlib;
 
 import at.jku.ssw.lua.types.LuaError;
 
-import static at.jku.ssw.lua.LuaBytecodeRootNode.luaTypeOf;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LMath {
     public static double sqrt(Object x) {

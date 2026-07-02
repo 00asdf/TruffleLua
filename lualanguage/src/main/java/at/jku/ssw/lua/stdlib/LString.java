@@ -10,7 +10,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static at.jku.ssw.lua.LuaBytecodeRootNode.luaTypeOf;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LString {
 

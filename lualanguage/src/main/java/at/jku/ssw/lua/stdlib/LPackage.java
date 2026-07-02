@@ -17,7 +17,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
 
-import static at.jku.ssw.lua.LuaBytecodeRootNode.luaTypeOf;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LPackage {
 

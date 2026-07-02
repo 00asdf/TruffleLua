@@ -186,6 +186,24 @@ public class Playground {
                 """);
     }
 
+    @Test
+    public void arithmeticMeta() {
+        runLua("""
+                local t = setmetatable({}, { __add = function(tbl, other)
+                    tbl[#tbl + 1] = other
+                    return tbl
+                end })
+                t = t + "a"
+                t = t + "b"
+                t = t + "c"
+                t = t + "d"
+                t = t + "e"
+                for i = 1, #t do
+                    print(i, t[i])
+                end
+                """);
+    }
+
     public static Object runLua(String src) {
         var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
         var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(src, env))
