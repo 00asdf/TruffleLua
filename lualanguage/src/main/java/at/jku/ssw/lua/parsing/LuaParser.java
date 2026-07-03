@@ -356,7 +356,7 @@ public final class LuaParser {
                     /*-
                     This gets expanded to:
                         do
-                          local internalControlVar, itrFunc, state, closing <close> = initials  -- as a multi assignment
+                          local itrFunc, state, internalControlVar, closing<close> = initials  -- as a multi assignment
                           while true do
                             local internalControlVar, var2, ..., varN = itrFunc(state, internalControlVar)
                             if internalControlVar == nil then
@@ -378,15 +378,15 @@ public final class LuaParser {
                     inLoopSetupAccesses[0] = new LocalAccessNode(innerSetupPos, internalControlVar);
 
                     statement = new BlockNode(_pos, true,
-                            new LocalDeclarationNode(_pos, internalControlVar),
                             new LocalDeclarationNode(_pos, itrFunc),
                             new LocalDeclarationNode(_pos, state),
+                            new LocalDeclarationNode(_pos, internalControlVar),
                             new LocalDeclarationNode(_pos, closing),
                             new AssignmentNode(_pos,
                                     new AST[]{
-                                            new LocalAccessNode(_pos, internalControlVar),
                                             new LocalAccessNode(_pos, itrFunc),
                                             new LocalAccessNode(_pos, state),
+                                            new LocalAccessNode(_pos, internalControlVar),
                                             new LocalAccessNode(_pos, closing)
                                     },
                                     initials),

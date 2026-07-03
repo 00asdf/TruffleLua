@@ -32,6 +32,7 @@ public class SymbolTable {
             if (c instanceof BlockScope b && b.isLoop) {
                 return true;
             }
+            c = c.parent;
         }
         return false;
     }
@@ -47,7 +48,7 @@ public class SymbolTable {
     public JumpLabel resolveBreak() {
         // this method assumes that we already verified that we are in fact in a loop
         var c = cur;
-        while (!(cur instanceof BlockScope b && b.isLoop)) {
+        while (!(c instanceof BlockScope b && b.isLoop)) {
             c = c.parent;
         }
         return b.breakLabel;

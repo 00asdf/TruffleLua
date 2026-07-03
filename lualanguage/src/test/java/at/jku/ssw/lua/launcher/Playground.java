@@ -160,13 +160,16 @@ public class Playground {
                     [1000] = 3,
                 }
                 do
-                    local n, t, k = pairs(tbl)
-                    local finisher<close> = nil
-                    local v = nil
-                    k, v = n(t, k)
-                    while k ~= nil do
+                    local n, t, internal_k, finisher<close> = pairs(tbl)
+                    while true do
+                        local v
+                        internal_k, v = n(t, internal_k)
+                        if internal_k == nil then
+                            break
+                        end
+                        local k = internal_k
+                        -- body
                         print(k, v)
-                        k, v = n(t, k)
                     end
                 end
                 """);

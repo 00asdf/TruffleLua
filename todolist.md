@@ -1,9 +1,5 @@
 # Todo-list for this repo
 
-### meta semantics
-
-- arithmetic
-
 ### builtins
 
 - math
