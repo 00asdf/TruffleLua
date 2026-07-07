@@ -4,6 +4,7 @@ import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
+import at.jku.ssw.lua.parsing.LuaParsingException;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaFunction;
 import at.jku.ssw.lua.types.LuaMetaObject;
@@ -12,6 +13,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.bytecode.BytecodeLocal;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 import com.oracle.truffle.object.PropertyMap;
 import com.oracle.truffle.object.ShapeBasic;
@@ -33,7 +35,7 @@ import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LGlobals {
 
-    public static LuaFunction pcall(Object env) {
+    public static LuaFunction pcall_(Object env) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginTryCatch();
@@ -41,7 +43,7 @@ public class LGlobals {
             b.beginReturn();
             b.beginPackAsMultivalue();
             b.emitLoadConstant(true);
-            b.beginFunctionCall();
+            b.beginFunctionCall("call.pcallFunc");
             b.emitLoadArgument(0);
             b.emitLoadArgument(1);
             b.endFunctionCall();
@@ -63,7 +65,7 @@ public class LGlobals {
         }).getNode(0).wrapNoCaptures();
     }
 
-    public static LuaFunction rawget(Object env) {
+    public static LuaFunction rawget_(Object env) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginRawTableAccess("bad argument #1 to 'rawget' (table expected, got %s)");
@@ -74,7 +76,7 @@ public class LGlobals {
         }).getNode(0).wrapNoCaptures();
     }
 
-    public static LuaFunction rawset(Object env) {
+    public static LuaFunction rawset_(Object env) {
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginRawTableStore("bad argument #1 to 'rawset' (table expected, got %s)");
@@ -145,9 +147,10 @@ public class LGlobals {
     }
 
     // TODO add chunkname and mode
-    public static LuaFunction load(Object code, Object env) {
-        if (!(code instanceof String s)) {
-            throw new LuaError("bad argument #1 to 'load' (string expected, got %s)".formatted(luaTypeOf(code)));
+    public static Object load(Object chunk, Object chunkname, Object mode, Object env) {
+        if (!(chunk instanceof String s)) {
+            // TODO allow chunk to be a function that incrementally loads the code
+            throw new LuaError("bad argument #1 to 'load' (string expected, got %s)".formatted(luaTypeOf(chunk)));
         }
         if (env == null) {
             // take the env of the calling function if no env was provided
@@ -156,9 +159,13 @@ public class LGlobals {
                 env = caller.getEnv();
             }
         }
-        return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(s, env)).getNode(0)
-                .setConstants(false, 1, true, env, "load")
-                .wrapNoCaptures();
+        try {
+            return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("__load(" + chunkname + ")__", s, env)).getNode(0)
+                    .setConstants(false, 1, true, env, "load")
+                    .wrapNoCaptures();
+        } catch (LuaParsingException e) {
+            return new Object[]{false, e.getMessage()};
+        }
     }
 
     public static Object[] next(Object objTable, Object objKey) {
@@ -185,7 +192,7 @@ public class LGlobals {
         return new Object[]{nextKey, nextVal};
     }
 
-    public static LuaFunction pairs(LuaFunction next) {
+    public static LuaFunction pairs_(LuaFunction next) {
         // TODO do the meta thingy
 
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
@@ -247,7 +254,7 @@ public class LGlobals {
     }
 
     // TODO use loadfile instead
-    public static LuaFunction dofile() {
+    public static LuaFunction dofile_() {
         // take the env of the calling function
         final Object upEnv;
         List<TruffleStackTraceElement> luaTrace = TruffleStackTrace.getStackTrace(new LuaError(null));
@@ -258,9 +265,11 @@ public class LGlobals {
         }
         return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
-            b.beginReturn(); // return load(READFILE(filename))()
-            b.beginFunctionCall();
-            b.beginBuiltinFunction(code -> load(code, upEnv));
+            BytecodeLocal ldRes = b.createLocal();
+            b.beginStoreLocal(ldRes); // local ldRes = asArray(load(READFILE(filename)))
+            b.beginPackAsMultivalue();
+            b.beginBuiltinBiFunction((filename, code) -> load(code, filename, null, upEnv));
+            b.emitLoadArgument(0);
             b.beginBuiltinFunction(filename -> {
                 if (!(filename instanceof String s)) {
                     // TODO execute stdin if no filename
@@ -274,7 +283,28 @@ public class LGlobals {
             });
             b.emitLoadArgument(0);
             b.endBuiltinFunction();
-            b.endBuiltinFunction();
+            b.endBuiltinBiFunction();
+            b.endPackAsMultivalue();
+            b.endStoreLocal();
+
+            b.beginIfThen(); // if not ldRes[0] then error(ldRes[1]) end
+            b.beginNot();
+            b.beginTryExtractSingleFromMultiValue(0);
+            b.emitLoadLocal(ldRes);
+            b.endTryExtractSingleFromMultiValue();
+            b.endNot();
+            b.beginThrowLuaError();
+            b.beginTryExtractSingleFromMultiValue(1);
+            b.emitLoadLocal(ldRes);
+            b.endTryExtractSingleFromMultiValue();
+            b.endThrowLuaError();
+            b.endIfThen();
+
+            b.beginReturn(); // return ldRes[0]()
+            b.beginFunctionCall("call.load");
+            b.beginTryExtractSingleFromMultiValue(0);
+            b.emitLoadLocal(ldRes);
+            b.endTryExtractSingleFromMultiValue();
             b.endFunctionCall();
             b.endReturn();
             b.endRoot().setConstants(false, 1, false, upEnv, "dofile");
@@ -288,7 +318,7 @@ public class LGlobals {
         customEnv.writeHashEntry("pairs", env.readHashValue("pairs", lib), lib);
         customEnv.writeHashEntry("print", env.readHashValue("print", lib), lib);
         // TODO for-loop
-        return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("""
+        return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("require.lua", """
                         local function internalRequire(modname)
                             local pkg = loaded[modname]
                             if pkg ~= nil then

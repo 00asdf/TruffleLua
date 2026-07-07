@@ -92,7 +92,7 @@ public class Playground {
                 return myString
                 """;
         var myEnv = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
-        var parser = new LuaBytecodeParser(src, myEnv);
+        var parser = new LuaBytecodeParser("megatest.lua", src, myEnv);
         var rootNode = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, parser).getNode(0);
         Object result = rootNode.getCallTarget().call((Object) new Object[]{" and more", ", maybe"});
         String strified = result instanceof Object[] rarr ? Arrays.toString(rarr) : Objects.toString(result);
@@ -122,7 +122,7 @@ public class Playground {
                 """;
 
         var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
-        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(src, env))
+        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("upvalues.lua", src, env))
                 .getNode(0).wrapNoCaptures();
         rootFunc.call();
     }
@@ -209,7 +209,7 @@ public class Playground {
 
     public static Object runLua(String src) {
         var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
-        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(src, env))
+        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("main.lua", src, env))
                 .getNode(0).wrapNoCaptures();
         try {
             var result = rootFunc.call();

@@ -129,8 +129,6 @@ public interface AST {
         }
     }
 
-    // TODO closable scope with try-finally
-
     record AdjustNumberOfValuesNode(Position pos, int requested, AST multivalue) implements AST {
         public AdjustNumberOfValuesNode(int requested, AST multivalue) {
             this(multivalue.pos(), requested, multivalue);

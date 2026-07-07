@@ -4,6 +4,7 @@ import at.jku.ssw.lua.stdlib.LGlobals;
 import at.jku.ssw.lua.types.*;
 import at.jku.ssw.lua.utils.BcOpUtils;
 import at.jku.ssw.lua.utils.QuadFunction;
+import at.jku.ssw.lua.utils.TriFunction;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -123,9 +124,10 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     }
 
     @Operation
+    @ConstantOperand(type = String.class, name = "errorPos")
     public static final class FunctionCall {
         @Specialization(limit = "3", guards = "function.target().getCallTarget() == cachedTarget")
-        public static Object doDirect(LuaFunction function, @Variadic Object[] arguments,
+        public static Object doDirect(String errorPos, LuaFunction function, @Variadic Object[] arguments,
                                       @Cached("function.target().getCallTarget()") RootCallTarget cachedTarget,
                                       @Cached("create(cachedTarget)") DirectCallNode callNode,
                                       @Cached("function.target().hasParamsArg()") boolean hasParamsArg,
@@ -134,13 +136,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Specialization(replaces = "doDirect")
-        public static Object doIndirect(LuaFunction function, @Variadic Object[] arguments) {
+        public static Object doIndirect(String errorPos, LuaFunction function, @Variadic Object[] arguments) {
             return function.target().getCallTarget().call(adjustArguments(function.captures(), function.target().hasParamsArg(), function.target().getArgCnt(), arguments));
         }
 
         // TODO cache that stuff
         @Specialization(guards = "isMetaCall(metaObject, lib)")
-        public static Object doMeta(LuaMetaObject metaObject, @Variadic Object[] arguments,
+        public static Object doMeta(String errorPos, LuaMetaObject metaObject, @Variadic Object[] arguments,
                                     @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             Object curObj = metaObject;
             while (true) {
@@ -150,7 +152,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         curObj = lib.getOrDefault(mtbl, "__call", null);
                         if (curObj instanceof LuaFunction function) {
                             // DO THE CALL
-                            return doIndirect(function, arguments);
+                            return doIndirect(errorPos, function, arguments);
                         }
                         continue;
                     }
@@ -160,17 +162,20 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Specialization
-        public static Object doError(Object callable, @Variadic Object[] arguments) {
-            throw new LuaError("attempt to call a '%s' value".formatted(luaTypeOf(callable)));
+        public static Object doError(String errorPos, Object callable, @Variadic Object[] arguments) {
+            String msg = LuaLanguage.PRINT_CALL_ERROR_LOCATION
+                    ? "attempt to call a '" + luaTypeOf(callable) + "' value at " + errorPos
+                    : "attempt to call a '" + luaTypeOf(callable) + "' value";
+            throw new LuaError(msg);
         }
 
         public static Object doGeneral(Object callable, Object... arguments) {
             if (callable instanceof LuaFunction func) {
-                return doIndirect(func, arguments);
+                return doIndirect("__no.pos__", func, arguments);
             } else if (callable instanceof LuaMetaObject meta && isMetaCall(meta, DynamicObjectLibrary.getUncached())) {
-                return doMeta(meta, arguments, DynamicObjectLibrary.getUncached());
+                return doMeta("__no.pos__", meta, arguments, DynamicObjectLibrary.getUncached());
             } else {
-                return doError(callable, arguments);
+                return doError("__no.pos__", callable, arguments);
             }
         }
 
@@ -343,6 +348,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         public static Object doAdjust(int idx, Object[] values) {
             return values.length > idx ? values[idx] : null;
+        }
+    }
+
+    @Operation
+    public static final class TryRuntimeExtractSingleFromMultiValue {
+        @Specialization
+        public static Object doAdjust(Object[] values, Number idx) {
+            return values.length > idx.intValue() ? values[idx.intValue()] : null;
         }
     }
 
@@ -1551,7 +1564,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 if (isNoOverload(innerTable, key, lib)) {
                     return true;
                 } else {
-                    return boundaryIsTableOverload(indexable, key, lib);
+                    return boundaryIsTableOverload(innerTable, key, lib);
                 }
             } else {
                 return false;
@@ -1646,6 +1659,16 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @SuppressWarnings("unchecked")
         public static Object doCall(BiFunction<?, ?, ?> func, Object arg0, Object arg1) {
             return ((BiFunction<Object, Object, Object>) func).apply(arg0, arg1);
+        }
+    }
+
+    @Operation
+    @ConstantOperand(name = "func", type = TriFunction.class)
+    public static final class BuiltinTriFunction {
+        @Specialization
+        @SuppressWarnings("unchecked")
+        public static Object doCall(TriFunction<?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2) {
+            return ((TriFunction<Object, Object, Object, Object>) func).apply(arg0, arg1, arg2);
         }
     }
 

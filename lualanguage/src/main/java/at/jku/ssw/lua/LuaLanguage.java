@@ -15,6 +15,7 @@ public class LuaLanguage extends TruffleLanguage<Object> {
 
     // TODO find out how that _actually_ works
     public static final LuaLanguage LANG_INSTANCE = new LuaLanguage();
+    public static final boolean PRINT_CALL_ERROR_LOCATION = true;
 
     public LuaLanguage() {
         super();

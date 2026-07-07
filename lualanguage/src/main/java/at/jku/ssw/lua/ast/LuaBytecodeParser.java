@@ -20,10 +20,12 @@ import java.util.Stack;
 
 public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.Builder> {
 
+    private final String sourceName;
     private final String sourceCode;
     private final Object _ENV;
 
-    public LuaBytecodeParser(String sourceCode, Object env) {
+    public LuaBytecodeParser(String sourceName, String sourceCode, Object env) {
+        this.sourceName = sourceName;
         this.sourceCode = sourceCode;
         _ENV = env;
     }
@@ -62,8 +64,9 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             }
             functionDefNode.body().accept(this);
             rootContext.pop();
+            String internalFuncName = "%s %s".formatted(sourceName, functionDefNode.pos().sourcePos());
             LuaBytecodeRootNode lFunc = b.endRoot().setConstants(functionDefNode.captures().length > 0,
-                    functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, "__generated.by.parser__");
+                    functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, "__generated.by.parser__ - " + internalFuncName);
             if (!functionDefNode.isChunk()) {
                 // if this is not the root function, we create a closure and put it on the operand stack
                 b.beginCreateClosure();
@@ -174,15 +177,21 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                 b.beginToBoolean();
                 ifNode.trueCondition().accept(this);
                 b.endToBoolean();
+                b.beginBlock();
                 ifNode.trueBody().accept(this);
+                b.endBlock();
                 b.endIfThen();
             } else {
                 b.beginIfThenElse();
                 b.beginToBoolean();
                 ifNode.trueCondition().accept(this);
                 b.endToBoolean();
+                b.beginBlock();
                 ifNode.trueBody().accept(this);
+                b.endBlock();
+                b.beginBlock();
                 ifNode.falseBody().accept(this);
+                b.endBlock();
                 b.endIfThenElse();
             }
         }
@@ -392,7 +401,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
         @Override
         public void visitFunctionCall(FunctionCallNode functionCallNode) {
-            b.beginFunctionCall();
+            b.beginFunctionCall(functionCallNode.pos().sourcePos());
             functionCallNode.callable().accept(this);
             for (var param : functionCallNode.parameters()) {
                 param.accept(this);
@@ -439,7 +448,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             b.endIfThen();
 
             // do the call
-            b.beginFunctionCall();
+            b.beginFunctionCall(oopCallNode.pos().sourcePos());
             b.emitLoadLocal(callableLocal);
             // push 'self'
             b.emitLoadLocal(objLocal);
@@ -555,7 +564,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                 case SHL -> {
                     b.beginBitwiseShl();
                     binOpValues(binaryOperationNode);
-                    b.endBitwiseShr();
+                    b.endBitwiseShl();
                 }
                 case SHR -> {
                     b.beginBitwiseShr();
@@ -698,7 +707,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             b.beginToBoolean();
             b.emitLoadLocal(bcLocal); // toClose
             b.endToBoolean();
-            b.beginFunctionCall(); // __close(...)
+            b.beginFunctionCall("call.__close"); // __close(...)
             b.beginRawTableAccess("table as metatable expected, got %s"); // mtbl.__close
             b.beginBuiltinFunction(closable -> { // getmetatable(toClose)
                 // load mtbl

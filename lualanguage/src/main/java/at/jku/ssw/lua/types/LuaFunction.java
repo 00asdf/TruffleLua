@@ -7,6 +7,6 @@ public record LuaFunction(
         Object[] captures) {
     public Object call(Object... args) {
         // TODO validate argument types
-        return LuaBytecodeRootNode.FunctionCall.doIndirect(this, args);
+        return LuaBytecodeRootNode.FunctionCall.doIndirect("call.generalFunction", this, args);
     }
 }

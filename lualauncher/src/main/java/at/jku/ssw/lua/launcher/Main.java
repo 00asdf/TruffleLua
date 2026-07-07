@@ -11,6 +11,7 @@ import at.jku.ssw.lua.stdlib.LPackage;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaExitException;
 import at.jku.ssw.lua.types.LuaTable;
+import at.jku.ssw.lua.utils.Tuple;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
@@ -27,11 +28,13 @@ import java.util.stream.Collectors;
 
 public class Main {
 
+    private static final boolean PRINT_NODE_IN_STACKTRACE = false;
+
     private static final String[] EMPTY_STRING_ARRAY = new String[0];
     private static final String DOUBLE_PATH_SEP = File.pathSeparator + File.pathSeparator;
 
     public static void main(String[] args) {
-        List<String> toExecute = new ArrayList<>();
+        List<Tuple<String, String>> toExecute = new ArrayList<>();
         boolean interactive = false;
         boolean printVersion = false;
         boolean ignoreEnvVars = false;
@@ -49,7 +52,7 @@ public class Main {
                 interactive = true;
                 printVersion = true;
             }
-            toExecute.add("");
+            toExecute.add(new Tuple<>("nothing", ""));
             realArgs = EMPTY_STRING_ARRAY;
         } else {
             int i;
@@ -63,10 +66,11 @@ public class Main {
                             return;
                         }
                         if (ignoreEnvVars || !readEFromFile()) {
-                            toExecute.add(args[i + 1]);
+                            toExecute.add(new Tuple<>("first_arg.lua", args[i + 1]));
                         } else {
                             try {
-                                toExecute.add(Files.readString(Path.of(args[i++])));
+                                toExecute.add(new Tuple<>(args[i], Files.readString(Path.of(args[i]))));
+                                i++;
                             } catch (IOException e) {
                                 System.err.println("error reading pre-execution file: " + e.getMessage());
                                 return;
@@ -97,7 +101,7 @@ public class Main {
                                     System.err.println("option '-l' only allows lua identifiers");
                                     return;
                                 }
-                                toExecute.add("%s = require '%0$s'".formatted(mod));
+                                toExecute.add(new Tuple<>("pre_require_%d.lua".formatted(i), "%s = require '%0$s'".formatted(mod)));
                             } else {
                                 String localVar = arg.substring(assig);
                                 if (!isLuaIdent(localVar)) {
@@ -109,7 +113,7 @@ public class Main {
                                     System.err.println("option '-l' only allows lua identifiers");
                                     return;
                                 }
-                                toExecute.add("%s = require '%s'".formatted(localVar, mod));
+                                toExecute.add(new Tuple<>("pre_require_%d.lua".formatted(i), "%s = require '%s'".formatted(localVar, mod)));
                             }
                         } else if (arg.startsWith("-")) {
                             System.err.println("unknown option '%s'".formatted(arg));
@@ -127,7 +131,8 @@ public class Main {
             // TODO stdin execution
             if (i < args.length) {
                 try {
-                    toExecute.add(Files.readString(Path.of(args[i++])));
+                    toExecute.add(new Tuple<>(args[i], Files.readString(Path.of(args[i]))));
+                    i++;
                 } catch (IOException e) {
                     System.err.println("error reading script file: " + e.getMessage());
                     return;
@@ -136,7 +141,7 @@ public class Main {
                 if (executeStdIn) {
                     throw new UnsupportedOperationException("executing STDIN is not supported yet");
                 }
-                toExecute.add("");
+                toExecute.add(new Tuple<>("nothing", ""));
             }
             realArgs = new String[args.length - i];
             System.arraycopy(args, i, realArgs, 0, realArgs.length);
@@ -175,8 +180,9 @@ public class Main {
                 // TODO turn on warnings
             }
             // TODO use truffle properly lol
+            var exec = toExecute.get(i);
             RootCallTarget callTarget = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT,
-                    new LuaBytecodeParser(toExecute.get(i), _ENV)).getNode(0).getCallTarget();
+                    new LuaBytecodeParser(exec.x(), exec.y(), _ENV)).getNode(0).getCallTarget();
             try {
                 // only pass the arguments to the script
                 callTarget.call((Object) (i < toExecute.size() - 1 ? EMPTY_STRING_ARRAY : realArgs));
@@ -220,7 +226,7 @@ public class Main {
 
     public static String semiNiceTruffleStackFormat(LuaError error) {
         return TruffleStackTrace.getStackTrace(error).stream()
-                .map(e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + " := " + e)
+                .map(e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + (PRINT_NODE_IN_STACKTRACE ? " := " + e : ""))
                 .collect(Collectors.joining("\n"));
     }
 }

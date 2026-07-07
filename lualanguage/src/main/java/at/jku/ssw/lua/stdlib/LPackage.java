@@ -102,7 +102,7 @@ public class LPackage {
             BytecodeLocal target = b.createLocal();
             b.beginStoreLocal(target); // local target = package.searchpath(modname, package.path)
             b.beginAdjustToOneValue();
-            b.beginFunctionCall();
+            b.beginFunctionCall("call.searchPath");
             b.emitLoadConstant(searchPath);
             b.emitLoadArgument(0);
             b.beginIndexedAccess(true);
@@ -127,7 +127,7 @@ public class LPackage {
 
             b.beginRoot(); // function loader(modname, fileName) return dofile(filename) end
             b.beginReturn();
-            b.beginFunctionCall();
+            b.beginFunctionCall("call.dofile");
             b.emitLoadConstant(doFile);
             b.emitLoadArgument(1);
             b.endFunctionCall();

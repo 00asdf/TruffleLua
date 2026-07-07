@@ -4,13 +4,14 @@ import at.jku.ssw.lua.stdlib.*;
 import at.jku.ssw.lua.types.LuaFunction;
 import at.jku.ssw.lua.types.LuaTable;
 import at.jku.ssw.lua.utils.QuadFunction;
+import at.jku.ssw.lua.utils.TriFunction;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.library.LibraryFactory;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 
 import java.util.function.*;
 
-import static at.jku.ssw.lua.stdlib.LGlobals.pcall;
+import static at.jku.ssw.lua.stdlib.LGlobals.pcall_;
 
 public class LuaEnvFactory {
 
@@ -40,7 +41,7 @@ public class LuaEnvFactory {
     public LuaTable createEnv() {
         env.writeHashEntry("assert", wrapVariadic(LGlobals::luaAssert, "assert"), lib);
         // dofile
-        env.writeHashEntry("dofile", LGlobals.dofile(), lib);
+        env.writeHashEntry("dofile", LGlobals.dofile_(), lib);
         env.writeHashEntry("error", wrapVoid(LGlobals::error, "error"), lib);
         env.writeHashEntry("_G", env, lib);
         env.writeHashEntry("getmetatable", wrap(obj -> LGlobals.getmetatable(obj, lib), "getmetatable"), lib);
@@ -49,13 +50,13 @@ public class LuaEnvFactory {
         // loadfile
         LuaFunction luaNext = wrap(LGlobals::next, "next");
         env.writeHashEntry("next", luaNext, lib);
-        env.writeHashEntry("pairs", LGlobals.pairs(luaNext), lib);
-        env.writeHashEntry("pcall", pcall(env), lib);
+        env.writeHashEntry("pairs", LGlobals.pairs_(luaNext), lib);
+        env.writeHashEntry("pcall", pcall_(env), lib);
         env.writeHashEntry("print", wrapVariadicVoid(LGlobals::print, "print"), lib);
         env.writeHashEntry("rawequal", wrap(LGlobals::rawequal, "rawequal"), lib);
-        env.writeHashEntry("rawget", LGlobals.rawget(env), lib);
+        env.writeHashEntry("rawget", LGlobals.rawget_(env), lib);
         // rawlen
-        env.writeHashEntry("rawset", LGlobals.rawset(env), lib);
+        env.writeHashEntry("rawset", LGlobals.rawset_(env), lib);
         // select
         env.writeHashEntry("setmetatable", wrap(LGlobals::setmetatable, "setmetatable"), lib);
         env.writeHashEntry("tonumber", wrap(LGlobals::tonumber, "tonumber"), lib);
@@ -70,7 +71,7 @@ public class LuaEnvFactory {
         env.writeHashEntry("package", createPackage(), lib);
         env.writeHashEntry("string", createString(), lib);
         env.writeHashEntry("table", createTable(), lib);
-        env.writeHashEntry("math", createTable(), lib);
+        env.writeHashEntry("math", createMath(), lib);
         env.writeHashEntry("io", createIO(), lib);
         env.writeHashEntry("os", createOs(), lib);
         env.writeHashEntry("debug", createDebug(), lib);
@@ -99,6 +100,7 @@ public class LuaEnvFactory {
         LuaTable str = lang.createTable();
         str.writeHashEntry("format", wrapBiVariadic(LString::format, "string.format"), lib);
         str.writeHashEntry("lower", wrap(LString::lower, "string.lower"), lib);
+        str.writeHashEntry("sub", wrap(LString::sub, "string.sub"), lib);
         return str;
     }
 
@@ -110,8 +112,13 @@ public class LuaEnvFactory {
 
     private LuaTable createMath() {
         LuaTable math = lang.createTable();
-        math.writeHashEntry("sqrt", wrap(LMath::sqrt, "math.sqrt"), lib);
         math.writeHashEntry("abs", wrap(LMath::abs, "math.abs"), lib);
+        math.writeHashEntry("cos", wrap(LMath::cos, "math.cos"), lib);
+        math.writeHashEntry("floor", wrap(LMath::floor, "math.floor"), lib);
+        math.writeHashEntry("max", LMath.max_(), lib);
+        math.writeHashEntry("min", LMath.min_(), lib);
+        math.writeHashEntry("sin", wrap(LMath::sin, "math.sin"), lib);
+        math.writeHashEntry("sqrt", wrap(LMath::sqrt, "math.sqrt"), lib);
         return math;
     }
 
@@ -176,6 +183,20 @@ public class LuaEnvFactory {
             b.endBuiltinBiFunction();
             b.endReturn();
             b.endRoot().setConstants(false, 2, false, env, name);
+        }).getNode(0).wrapNoCaptures();
+    }
+
+    private LuaFunction wrap(TriFunction<Object, Object, Object, ? extends Object> func, String name) {
+        return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            b.beginReturn();
+            b.beginBuiltinTriFunction(func);
+            b.emitLoadArgument(0);
+            b.emitLoadArgument(1);
+            b.emitLoadArgument(2);
+            b.endBuiltinTriFunction();
+            b.endReturn();
+            b.endRoot().setConstants(false, 3, false, env, name);
         }).getNode(0).wrapNoCaptures();
     }
 

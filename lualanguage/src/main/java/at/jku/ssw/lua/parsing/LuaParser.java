@@ -718,7 +718,11 @@ public final class LuaParser {
                     var op = ltok;
                     scan();
                     AST y = BinOp3();
-                    result = new BinaryOperationNode(opPos, op, result, y);
+                    result = switch (op) {
+                        case GT -> new BinaryOperationNode(opPos, LT, y, result);
+                        case GE -> new BinaryOperationNode(opPos, LE, y, result);
+                        default -> new BinaryOperationNode(opPos, op, result, y);
+                    };
                 }
                 case EQ, NE -> {
                     var op = ltok;

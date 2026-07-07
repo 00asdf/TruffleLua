@@ -58,7 +58,7 @@ public class LocalVariable {
         }
 
         public boolean isArgument() {
-            return !isUpvalue() && isConstant() && argIdx >= 0;
+            return !isUpvalue() && writtenCnt == 0 && argIdx >= 0;
         }
 
         public LocalVariable getVariable() {

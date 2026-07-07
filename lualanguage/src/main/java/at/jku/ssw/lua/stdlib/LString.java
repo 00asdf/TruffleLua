@@ -19,6 +19,7 @@ public class LString {
 
     private static final Pattern LUA_QFMT = Pattern.compile("(^|[^%])%q");
 
+
     public static String format(Object format, Object... args) {
         if (!(format instanceof String fmt)) {
             throw new LuaError("bad argument #1 to 'format' (string expected, got %s)".formatted(luaTypeOf(format)));
@@ -194,6 +195,47 @@ public class LString {
         }
         return s.toLowerCase();
     }
+
+    public static String sub(Object str, Object pi, Object pj) {
+        if (!(str instanceof String s)) {
+            throw new LuaError("bad argument #1 to 'sub' (string expected, got %s)".formatted(luaTypeOf(str)));
+        }
+        int i;
+        if (!(pi instanceof Number ni)) {
+            throw new LuaError("bad argument #2 to 'sub' (number expected, got %s)".formatted(luaTypeOf(pi)));
+        } else {
+            i = ni.intValue();
+        }
+        int j;
+        if (pj == null) {
+            j = -1;
+        } else if (!(pj instanceof Number nj)) {
+            throw new LuaError("bad argument #3 to 'sub' (number expected, got %s)".formatted(luaTypeOf(pi)));
+        } else {
+            j = nj.intValue();
+        }
+        // handle negative values
+        if (i < 0) {
+            i += s.length() + 1;
+        }
+        if (j < 0) {
+            j += s.length() + 1;
+        }
+        // clamp i and j
+        if (i < 1) {
+            i = 1;
+        }
+        if (j > s.length()) {
+            j = s.length();
+        }
+        // calculate result
+        if (i > j) {
+            return "";
+        } else {
+            return s.substring(i - 1, j - 1);
+        }
+    }
+
 
     private static String smartReplace(String text, Pattern pattern, Function<Matcher, String> match) {
         int lastIndex = 0;
