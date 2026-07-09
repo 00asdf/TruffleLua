@@ -195,6 +195,15 @@ public class Main {
                 System.err.println("%s\n%s".formatted(
                         LGlobals.tostring(error.msg),
                         semiNiceTruffleStackFormat(error)));
+            } catch (Throwable e) {
+                System.out.println("SOMETHING HAS GONE THOROUGHLY WRONG!");
+                System.err.println(semiNiceTruffleStackFormat(e));
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException ex) {
+                    throw new RuntimeException(ex);
+                }
+                throw new Error(e);
             }
         }
 
@@ -224,7 +233,7 @@ public class Main {
         return "@filename".equals(asFile);
     }
 
-    public static String semiNiceTruffleStackFormat(LuaError error) {
+    public static String semiNiceTruffleStackFormat(Throwable error) {
         return TruffleStackTrace.getStackTrace(error).stream()
                 .map(e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + (PRINT_NODE_IN_STACKTRACE ? " := " + e : ""))
                 .collect(Collectors.joining("\n"));

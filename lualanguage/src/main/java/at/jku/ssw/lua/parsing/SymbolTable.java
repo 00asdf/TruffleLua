@@ -98,7 +98,7 @@ public class SymbolTable {
                 Collections.addAll(functionArguments, arguments);
             }
             if (captured != null) {
-                captured.addAll(funcScope.captures);
+                captured.addAll(funcScope.outerCaptureAccesses);
             }
         } else if (breakLabelBox != null && cur instanceof BlockScope b && b.isLoop) {
             assert breakLabelBox.length == 1 : "this is not a break label box";
@@ -162,6 +162,7 @@ public class SymbolTable {
         final LocalVariable[] parameters;
         boolean containsCaptured = false;
         final List<LocalVariableAccessor> captures = new ArrayList<>();
+        final List<LocalVariableAccessor> outerCaptureAccesses = new ArrayList<>();
 
         FunctionScope(Scope parent, boolean hasVarargs, LocalVariable... parameters) {
             super(parent, parent == null ? false : parent.redeclaredEnv, parameters.length);
@@ -188,7 +189,15 @@ public class SymbolTable {
                 // not found
                 return null;
             }
-            LocalVariableAccessor accessor = parent.findVar(name, crossedFuncBorder);
+            for (int i = captures.size() - 1; i >= 0; i--) {
+                // go through previously captured values
+                var c = captures.get(i);
+                if (c.getVariable().name.equals(name)) {
+                    // this is the same as a previous capture, branch off accessing from that
+                    return c.clone();
+                }
+            }
+            LocalVariableAccessor accessor = parent.findVar(name, true);
             if (accessor != null) {
                 // this is an up-value
                 if (captures.isEmpty()) {
@@ -197,25 +206,14 @@ public class SymbolTable {
                         p.argIdx++;
                     }
                 }
-                // snapshot the current state of the accessor (shallow)
-                int cptIdx = -1;
-                for (int i = 0; i < captures.size(); i++) {
-                    // variables are unique, so ref-compare is fine here
-                    if (captures.get(i).getVariable() == accessor.getVariable()) {
-                        cptIdx = i;
-                        break;
-                    }
-                }
-                if (cptIdx < 0) {
-                    accessor.captureIdx = captures.size();
-                    captures.add(accessor.clone());
-                } else {
-                    accessor.captureIdx = cptIdx;
-                }
-
-                // update the accessor for function use inside the function
+                // snapshot the current state of the accessor for capturing (shallow)
+                outerCaptureAccesses.add(accessor.clone());
+                // generate access inside the function
+                accessor.captureIdx = captures.size();
                 accessor.upScopeDist++;
                 accessor.getVariable().isCaptured = true;
+                // cache this access
+                captures.add(accessor.clone());
             }
             return accessor;
         }

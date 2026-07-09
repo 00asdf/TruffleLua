@@ -207,6 +207,62 @@ public class Playground {
                 """);
     }
 
+    @Test
+    public void doubleClosureTest() {
+        runLua("""
+                local ONE = 1
+                local TWO = 2
+                local function createFun()
+                    local a = ONE
+                    return function()
+                        assert(TWO == 2, "wrong capture: "..TWO)
+                    end
+                end
+                createFun()()
+                """);
+    }
+
+    @Test
+    public void closureCreationIssue() {
+        runLua("""
+                local NO_WORK<const> = nil
+                local DeviceTaskDataRecord<const> = { _CLASS = 'DeviceTaskDataRecord' }
+                do
+                    function DeviceTaskDataRecord.new()
+                        return setmetatable({ id = 0 }, { __index = DeviceTaskDataRecord })
+                    end
+                end
+                
+                local Scheduler<const> = { _CLASS = 'Scheduler' }
+                do
+                    local WORK_PACKET_KIND = 1
+                    local DATA_SIZE = 4
+                
+                    function Scheduler.new()
+                        local obj = { task_list = NO_TASK }
+                        return setmetatable(obj, { __index = Scheduler })
+                    end
+                    function Scheduler:create_task(data, fn)
+                        return fn
+                    end
+                    function Scheduler:create_device()
+                        globalSelf = self
+                        return self:create_task(
+                            DeviceTaskDataRecord.new(),
+                            function(packet, data)
+                                assert(NO_WORK == nil, "weird NO_WORK")
+                                --assert(WORK_PACKET_KIND == 1, "weird WORK_PACKET_KIND")
+                                --assert(self == globalSelf, "weird self")
+                                --assert(DATA_SIZE == 4, "weird DATA_SIZE")
+                            end
+                        )
+                    end
+                end
+                
+                Scheduler.new():create_device()()
+                """);
+    }
+
     public static Object runLua(String src) {
         var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
         var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("main.lua", src, env))

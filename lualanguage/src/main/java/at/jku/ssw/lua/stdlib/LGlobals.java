@@ -25,7 +25,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -94,7 +93,7 @@ public class LGlobals {
         }
         LuaTable mtbl = mobj.getMetatable();
         Object metameta = mtbl.readHashValue("__metatable", lib);
-        return mtbl == null ? mtbl : metameta;
+        return metameta == null ? mtbl : metameta;
     }
 
     public static LuaTable setmetatable(Object obj, Object meta) {
@@ -134,7 +133,7 @@ public class LGlobals {
         } else if (elements.length == 1) {
             System.out.println(elements[0]);
         } else {
-            System.out.println(Arrays.stream(elements).map(Objects::toString).collect(Collectors.joining("\t")));
+            System.out.println(Arrays.stream(elements).map(LGlobals::tostring).collect(Collectors.joining("\t")));
         }
     }
 
@@ -231,7 +230,7 @@ public class LGlobals {
         }
         Object truthyness = params[0];
         if (truthyness == null || truthyness instanceof Boolean b && !b) {
-            throw new LuaError(params.length > 2 ? tostring(params[1]) : "assertion failed!");
+            throw new LuaError(params.length > 1 ? tostring(params[1]) : "assertion failed!");
         }
         return params;
     }
