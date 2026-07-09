@@ -263,6 +263,71 @@ public class Playground {
                 """);
     }
 
+    @Test
+    public void testMetaShenanigans() {
+        runLua("""
+                function wrapLogged(tbl, printGet)
+                    local function logGet(inner, k)
+                        print("still alive")
+                        local v = tbl[k]
+                        print("still alive")
+                        if printGet then
+                            print("still alive")
+                            print("GETTING", tbl, k, "yields", v)
+                        end
+                        return v
+                    end
+                    local function logSet(inner, k, v)
+                        print("SETTING", tbl, k, v)
+                        tbl[k] = v;
+                    end
+                    return setmetatable({}, {
+                        __index = logGet,
+                        __newindex = logSet
+                    })
+                end
+                local t = wrapLogged({
+                    f1 = 1,
+                    f2 = 2,
+                })
+                t.f1 = "nuval"
+                local a = t.f2
+                """);
+    }
+
+    @Test
+    public void simpleGetterMetaCall() {
+        runLua("""
+                local capture = 3
+                local t = setmetatable({}, {
+                    __index = function(t, k)
+                        print("hi")
+                        local b = capture
+                        print("hi2")
+                        print(t, k)
+                    end
+                })
+                local a = t[1]
+                """);
+    }
+
+    @Test
+    public void simpleSetterMetaCall() {
+        runLua("""
+                local capture = {}
+                local t = setmetatable({}, {
+                    __newindex = function (inner, k, v)
+                        print("still alive set")
+                        print("SETTING", capture, k, v)
+                        capture[k] = v;
+                        print("still alive set END")
+                    end
+                })
+                t[1] = "test"
+                """);
+    }
+
+
     public static Object runLua(String src) {
         var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
         var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("main.lua", src, env))
