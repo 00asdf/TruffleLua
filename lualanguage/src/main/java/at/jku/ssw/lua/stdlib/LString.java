@@ -232,7 +232,8 @@ public class LString {
         if (i > j) {
             return "";
         } else {
-            return s.substring(i - 1, j - 1);
+            // DON'T decrement j because we want to include it into the output
+            return s.substring(i - 1, j);
         }
     }
 
