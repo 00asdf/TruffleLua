@@ -59,7 +59,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                 BytecodeLocal local = b.createLocal();
                 access.getVariable().initDeclared(local);
                 b.beginStoreLocal(local);
-                b.emitLoadArgument(i);
+                b.emitLoadArgument(access.getVariable().argIdx);
                 b.endStoreLocal();
             }
             functionDefNode.body().accept(this);

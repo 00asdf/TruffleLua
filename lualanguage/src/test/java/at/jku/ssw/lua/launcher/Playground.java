@@ -225,6 +225,10 @@ public class Playground {
     @Test
     public void closureCreationIssue() {
         runLua("""
+                function assertSingleValue(a, b)
+                    assert(b == nil, "not a single value")
+                end
+                
                 local NO_WORK<const> = nil
                 local DeviceTaskDataRecord<const> = { _CLASS = 'DeviceTaskDataRecord' }
                 do
@@ -250,16 +254,19 @@ public class Playground {
                         return self:create_task(
                             DeviceTaskDataRecord.new(),
                             function(packet, data)
+                                print(packet)
+                                assertSingleValue(packet)
                                 assert(NO_WORK == nil, "weird NO_WORK")
-                                --assert(WORK_PACKET_KIND == 1, "weird WORK_PACKET_KIND")
-                                --assert(self == globalSelf, "weird self")
-                                --assert(DATA_SIZE == 4, "weird DATA_SIZE")
+                                assert(WORK_PACKET_KIND == 1, "weird WORK_PACKET_KIND")
+                                assert(self == globalSelf, "weird self")
+                                assert(DATA_SIZE == 4, "weird DATA_SIZE")
+                                packet = nil
                             end
                         )
                     end
                 end
                 
-                Scheduler.new():create_device()()
+                Scheduler.new():create_device()({}, 1)
                 """);
     }
 
@@ -268,11 +275,8 @@ public class Playground {
         runLua("""
                 function wrapLogged(tbl, printGet)
                     local function logGet(inner, k)
-                        print("still alive")
                         local v = tbl[k]
-                        print("still alive")
                         if printGet then
-                            print("still alive")
                             print("GETTING", tbl, k, "yields", v)
                         end
                         return v
@@ -317,7 +321,6 @@ public class Playground {
                 local capture = {}
                 local t = setmetatable({}, {
                     __newindex = function (inner, k, v)
-                        print("still alive set")
                         print("SETTING", capture, k, v)
                         capture[k] = v;
                         print("still alive set END")
