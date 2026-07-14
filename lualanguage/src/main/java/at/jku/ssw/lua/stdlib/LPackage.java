@@ -79,11 +79,11 @@ public class LPackage {
 
     }
 
-    public static LuaTable searchers(LuaTable env, LuaTable packageTbl, LuaLanguage lang, DynamicObjectLibrary lib) {
+    public static LuaTable searchers(LuaLanguage lang, LuaTable env, LuaTable packageTbl, DynamicObjectLibrary lib) {
         LuaTable srch = lang.createTable();
 
         Object preloadTbl = packageTbl.readHashValue("preload", lib);
-        srch.writeHashEntry(1L, LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
+        srch.writeHashEntry(1L, LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn(); // return package.preload[modname]
             b.beginIndexedAccess(true);
@@ -97,7 +97,7 @@ public class LPackage {
         Object searchPath = packageTbl.readHashValue("searchpath", lib);
         Object doFile = env.readHashValue("dofile", lib);
 
-        srch.writeHashEntry(2L, LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
+        srch.writeHashEntry(2L, LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             BytecodeLocal target = b.createLocal();
             b.beginStoreLocal(target); // local target = package.searchpath(modname, package.path)

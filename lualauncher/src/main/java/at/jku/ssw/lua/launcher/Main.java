@@ -1,22 +1,19 @@
 package at.jku.ssw.lua.launcher;
 
 import at.jku.ssw.lua.LuaBytecodeRootNode;
-import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
-import at.jku.ssw.lua.LuaEnvFactory;
 import at.jku.ssw.lua.LuaLanguage;
-import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.parsing.LuaLexer;
 import at.jku.ssw.lua.stdlib.LGlobals;
 import at.jku.ssw.lua.stdlib.LPackage;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaExitException;
-import at.jku.ssw.lua.types.LuaTable;
+import at.jku.ssw.lua.utils.Singletons;
 import at.jku.ssw.lua.utils.Tuple;
-import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTrace;
-import com.oracle.truffle.api.bytecode.BytecodeConfig;
-import com.oracle.truffle.api.library.LibraryFactory;
-import com.oracle.truffle.api.object.DynamicObjectLibrary;
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.Value;
 
 import java.io.File;
 import java.io.IOException;
@@ -43,9 +40,7 @@ public class Main {
 
         String[] realArgs;
 
-        LuaTable luaArgs = LuaLanguage.LANG_INSTANCE.createTable();
-        DynamicObjectLibrary lib = LibraryFactory.resolve(DynamicObjectLibrary.class).getUncached(luaArgs);
-
+        List<Tuple<Long, Object>> luaArgList = new ArrayList<>();
         if (args.length == 0) {
             if (System.console() != null) {
                 // enter interactive mode if this is a console
@@ -146,7 +141,7 @@ public class Main {
             realArgs = new String[args.length - i];
             System.arraycopy(args, i, realArgs, 0, realArgs.length);
             for (int j = 0; j < args.length; j++) {
-                luaArgs.writeHashEntry((long) j - scriptAt, args[j], lib);
+                luaArgList.add(new Tuple<>((long) j - scriptAt, args[j]));
             }
         }
 
@@ -171,45 +166,70 @@ public class Main {
         } else {
             luaPath = LPackage.DEFAULT_PATH;
         }
-        LuaTable _ENV = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).path(luaPath).createEnv();
 
-        // execute the stuff
-        _ENV.writeHashEntry("arg", luaArgs, lib);
-        for (int i = 0; i < toExecute.size(); i++) {
-            if (enableWarnings < i) {
-                // TODO turn on warnings
+        // generate the context and execute things
+        try (var ctx = Context.newBuilder(LuaLanguage.ID).in(System.in).out(System.out).allowAllAccess(true).build()) {
+            // initialize and get _ENV
+            Value env = ctx.eval(Source.newBuilder(LuaLanguage.ID, "_ENV.arg = {}; return _ENV", "internal_env_getter").build());
+            // initialize _ENV.package.path
+            env.getHashValue("package").putHashEntry("path", luaPath);
+            // add script arguments to _ENV.arg
+            Value luaArgs = env.getHashValue("arg");
+            for (var kv : luaArgList) {
+                luaArgs.putHashEntry(kv.x(), kv.y());
             }
-            // TODO use truffle properly lol
-            var exec = toExecute.get(i);
-            RootCallTarget callTarget = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT,
-                    new LuaBytecodeParser(exec.x(), exec.y(), _ENV)).getNode(0).getCallTarget();
-            try {
-                // only pass the arguments to the script
-                callTarget.call((Object) (i < toExecute.size() - 1 ? EMPTY_STRING_ARRAY : realArgs));
-            } catch (LuaExitException exit) {
-                // this is a normal exit, we quit executing
-                System.exit((int) exit.status);
-            } catch (LuaError error) {
-                // TODO conform to -W
-                // TODO prettify stacktrace
-                System.err.println("%s\n%s".formatted(
-                        LGlobals.tostring(error.msg),
-                        semiNiceTruffleStackFormat(error)));
-            } catch (Throwable e) {
-                System.out.println("SOMETHING HAS GONE THOROUGHLY WRONG!");
-                System.err.println(semiNiceTruffleStackFormat(e));
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException ex) {
-                    throw new RuntimeException(ex);
+
+            // execute all the things
+            for (int i = 0; i < toExecute.size(); i++) {
+                if (enableWarnings < i) {
+                    // TODO turn on warnings
                 }
-                throw new Error(e);
+                var exec = toExecute.get(i);
+                try {
+                    ctx.parse(Source.newBuilder(LuaLanguage.ID, exec.y(), exec.x()).build()).executeVoid(
+                            i < toExecute.size() - 1
+                                    ? Singletons.EMPTY_OBJ_ARRAY // this is a pre-script thing, do not pass args
+                                    : new Object[]{realArgs} // this is the main script, pass all the arguments
+                    );
+                } catch (PolyglotException e) {
+                    e.printStackTrace();
+                    Value guestThrow = e.getGuestObject();
+                    if (guestThrow.isException()) {
+                        Exception actualException = guestThrow.as(Exception.class);
+                        if (actualException instanceof LuaError error) {
+                            // TODO conform to -W
+                            // TODO prettify stacktrace
+                            System.err.println("LuaError: %s\n%s".formatted(
+                                    LGlobals.tostring(error.msg),
+                                    semiNiceTruffleStackFormat(error)));
+                            System.exit(1);
+                        } else if (actualException instanceof LuaExitException exit) {
+                            // this is a normal exit, we quit executing
+                            System.exit((int) exit.status);
+                        } else {
+                            throw new UnsupportedOperationException(actualException);
+                        }
+                    }
+                }
             }
-        }
 
-        // TODO interactive execution (somehow hook into the parser to parse statements incrementally
-        if (interactive) {
-            throw new UnsupportedOperationException("interactive execution is not yet supported");
+            // TODO interactive execution (somehow hook into the parser to parse statements incrementally)
+            if (interactive) {
+                throw new UnsupportedOperationException("interactive execution is not yet supported");
+            }
+
+            System.exit(0);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        } catch (Throwable e) {
+            System.out.println("SOMETHING HAS GONE THOROUGHLY WRONG!");
+            System.err.println(semiNiceTruffleStackFormat(e));
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException ex) {
+                throw new RuntimeException(ex);
+            }
+            throw new Error(e);
         }
     }
 

@@ -2,6 +2,7 @@ package at.jku.ssw.lua.ast;
 
 import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
+import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.AST.*;
 import at.jku.ssw.lua.parsing.LocalVariable;
 import at.jku.ssw.lua.parsing.LocalVariable.LocalVariableAccessor;
@@ -20,11 +21,13 @@ import java.util.Stack;
 
 public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.Builder> {
 
+    private final LuaLanguage lang;
     private final String sourceName;
     private final String sourceCode;
     private final Object _ENV;
 
-    public LuaBytecodeParser(String sourceName, String sourceCode, Object env) {
+    public LuaBytecodeParser(LuaLanguage lang, String sourceName, String sourceCode, Object env) {
+        this.lang = lang;
         this.sourceName = sourceName;
         this.sourceCode = sourceCode;
         _ENV = env;
@@ -662,7 +665,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             b.beginBlock();
             BytecodeLocal tbl = b.createLocal();
             b.beginStoreLocal(tbl);
-            b.emitCreateTable();
+            b.emitCreateTable(lang);
             b.endStoreLocal();
             for (Tuple<AST, AST> kv : tableConstructionNode.keyVals()) {
                 b.beginRawTableStore("bad argument #1 to 'rawset' (table expected, got %s)");

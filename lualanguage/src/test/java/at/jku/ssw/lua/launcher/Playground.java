@@ -6,13 +6,20 @@ import at.jku.ssw.lua.LuaEnvFactory;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.stdlib.LGlobals;
+import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaExitException;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.Value;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class Playground {
@@ -91,8 +98,8 @@ public class Playground {
                 
                 return myString
                 """;
-        var myEnv = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
-        var parser = new LuaBytecodeParser("megatest.lua", src, myEnv);
+        var myEnv = LuaEnvFactory.of(null).createEnv();
+        var parser = new LuaBytecodeParser(null, "megatest.lua", src, myEnv);
         var rootNode = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, parser).getNode(0);
         Object result = rootNode.getCallTarget().call((Object) new Object[]{" and more", ", maybe"});
         String strified = result instanceof Object[] rarr ? Arrays.toString(rarr) : Objects.toString(result);
@@ -121,8 +128,8 @@ public class Playground {
                 
                 """;
 
-        var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
-        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("upvalues.lua", src, env))
+        var env = LuaEnvFactory.of(null).createEnv();
+        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(null, "upvalues.lua", src, env))
                 .getNode(0).wrapNoCaptures();
         rootFunc.call();
     }
@@ -142,13 +149,6 @@ public class Playground {
                 end
                 tbl:doTheThing()
                 """);
-    }
-
-    @Test
-    public void internalNextTest() {
-        var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
-        var kv = LGlobals.next(env, "print");
-        int a = 0;
     }
 
     @Test
@@ -330,22 +330,45 @@ public class Playground {
                 """);
     }
 
+    @Test
+    public void helloWorld() {
+        runLua("print('Hello World! :D'); return 0");
+    }
 
-    public static Object runLua(String src) {
-        var env = LuaEnvFactory.of(LuaLanguage.LANG_INSTANCE).createEnv();
-        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser("main.lua", src, env))
-                .getNode(0).wrapNoCaptures();
-        try {
-            var result = rootFunc.call();
-            return result;
-        } catch (LuaExitException exit) {
-            // this is a normal exit, we quit executing
-            return exit.status;
-        } catch (Exception error) {
-            System.err.println("%s\n%s".formatted(
-                    LGlobals.tostring(error.getMessage()),
-                    semiNiceTruffleStackFormat(error)));
-            throw error;
+
+    public static Value runLua(String code, Object... args) {
+        return runLua(env -> {
+        }, code, args);
+    }
+
+    public static Value runLua(Consumer<Value> envModifier, String code, Object... args) {
+        try (var ctx = Context.newBuilder(LuaLanguage.ID).in(System.in).out(System.out).allowAllAccess(true).build()) {
+            Value env = ctx.eval(Source.newBuilder(LuaLanguage.ID, "return _ENV", "internal_env_getter").build());
+            envModifier.accept(env);
+            return ctx.parse(Source.newBuilder(LuaLanguage.ID, code, "test.lua").build()).execute(new Object[]{args});
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        } catch (PolyglotException e) {
+            e.printStackTrace();
+            Value guestThrow = e.getGuestObject();
+            if (guestThrow.isException()) {
+                Exception actualException = guestThrow.as(Exception.class);
+                if (actualException instanceof LuaError error) {
+                    System.err.println("LuaError: %s\n%s".formatted(
+                            LGlobals.tostring(error.msg),
+                            semiNiceTruffleStackFormat(error)));
+                    System.exit(1);
+                    throw new IllegalStateException("unreachable");
+                } else if (actualException instanceof LuaExitException exit) {
+                    // this is a normal exit, we quit executing
+                    System.exit((int) exit.status);
+                    throw new IllegalStateException("unreachable");
+                } else {
+                    throw new UnsupportedOperationException(actualException);
+                }
+            } else {
+                throw new RuntimeException(e);
+            }
         }
     }
 

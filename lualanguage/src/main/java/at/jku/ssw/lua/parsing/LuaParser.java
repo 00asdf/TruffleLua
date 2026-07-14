@@ -54,6 +54,9 @@ public final class LuaParser {
         if (accessor != null) {
             return new LocalAccessNode(pos, accessor);
         }
+        if ("_ENV".equals(ident)) {
+            return new EnvAccessNode(pos);
+        }
         return new IndexedAccessNode(pos, getEnv(pos), ConstantNode.ofIdent(pos, ident));
     }
 

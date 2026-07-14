@@ -4,6 +4,7 @@ import at.jku.ssw.lua.stdlib.LGlobals;
 import at.jku.ssw.lua.types.*;
 import at.jku.ssw.lua.utils.BcOpUtils;
 import at.jku.ssw.lua.utils.QuadFunction;
+import at.jku.ssw.lua.utils.QuintFunction;
 import at.jku.ssw.lua.utils.TriFunction;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -1281,10 +1282,11 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
      * Table operations
      */
     @Operation
+    @ConstantOperand(type = LuaLanguage.class, name = "lang")
     public static final class CreateTable {
         @Specialization
-        public static LuaTable createTable() {
-            LuaTable tbl = LuaLanguage.LANG_INSTANCE.createTable();
+        public static LuaTable createTable(LuaLanguage lang) {
+            LuaTable tbl = lang.createTable();
             return tbl;
         }
     }
@@ -1699,6 +1701,16 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         public static Object doCall(BiConsumer<?, ?> func, Object arg0, Object arg1) {
             ((BiConsumer<Object, Object>) func).accept(arg0, arg1);
             return null;
+        }
+    }
+
+    @Operation
+    @ConstantOperand(name = "lang", type = LuaLanguage.class)
+    @ConstantOperand(name = "func", type = QuintFunction.class)
+    public static final class BuiltinLanguageQuintFunction {
+        @Specialization
+        public static Object doCall(LuaLanguage lang, QuintFunction<?, ?, ?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2, Object arg3) {
+            return ((QuintFunction<Object, Object, Object, Object, Object, Object>) func).apply(lang, arg0, arg1, arg2, arg3);
         }
     }
 }

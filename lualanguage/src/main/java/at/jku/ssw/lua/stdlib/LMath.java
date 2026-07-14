@@ -1,6 +1,7 @@
 package at.jku.ssw.lua.stdlib;
 
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
+import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaFunction;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
@@ -35,12 +36,12 @@ public class LMath {
         }
     }
 
-    public static LuaFunction max_() {
-        return createMinMax(false);
+    public static LuaFunction max_(LuaLanguage lang) {
+        return createMinMax(lang, false);
     }
 
-    public static LuaFunction min_() {
-        return createMinMax(true);
+    public static LuaFunction min_(LuaLanguage lang) {
+        return createMinMax(lang, true);
     }
 
     public static Number sin(Object val) {
@@ -59,8 +60,8 @@ public class LMath {
     }
 
 
-    private static LuaFunction createMinMax(boolean isMin) {
-        return LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, b -> {
+    private static LuaFunction createMinMax(LuaLanguage lang, boolean isMin) {
+        return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot(); // function math.{$ min || max $}(x, ...)
             BytecodeLocal len = b.createLocal(); // local len = #...
             b.beginStoreLocal(len);
