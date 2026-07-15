@@ -7,6 +7,7 @@ import at.jku.ssw.lua.types.LuaFunction;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
 
+import static at.jku.ssw.lua.types.LuaNil.NIL;
 import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LMath {
@@ -63,17 +64,17 @@ public class LMath {
     private static LuaFunction createMinMax(LuaLanguage lang, boolean isMin) {
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot(); // function math.{$ min || max $}(x, ...)
-            BytecodeLocal len = b.createLocal(); // local len = #...
+            BytecodeLocal len = b.createLocal("len", ""); // local len = #...
             b.beginStoreLocal(len);
-            b.beginBuiltinFunction(nums -> nums instanceof Object[] arr ? arr.length : 0);
+            b.beginBuiltinFunction(nums -> nums instanceof Object[] arr ? (long) arr.length : 0L);
             b.emitLoadArgument(1);
             b.endBuiltinFunction();
             b.endStoreLocal();
-            BytecodeLocal i = b.createLocal(); // local i = 0
+            BytecodeLocal i = b.createLocal("i", ""); // local i = 0
             b.beginStoreLocal(i);
             b.emitLoadConstant(0L);
             b.endStoreLocal();
-            BytecodeLocal acc = b.createLocal(); // local acc = x
+            BytecodeLocal acc = b.createLocal("acc", ""); // local acc = x
             b.beginStoreLocal(acc);
             b.emitLoadArgument(0);
             b.endStoreLocal();
@@ -92,7 +93,7 @@ public class LMath {
             b.emitLoadLocal(len);
             b.endLessThan();
             b.beginBlock();
-            BytecodeLocal cur = b.createLocal(); // local cur = ...[i]
+            BytecodeLocal cur = b.createLocal("cur", ""); // local cur = ...[i]
             b.beginStoreLocal(cur);
             b.beginTryRuntimeExtractSingleFromMultiValue();
             b.emitLoadArgument(1);
@@ -126,7 +127,7 @@ public class LMath {
             b.beginReturn(); // return acc
             b.emitLoadLocal(acc);
             b.endReturn();
-            b.endRoot().setConstants(false, 2, true, null, isMin ? "math.min" : "math.max");
+            b.endRoot().setConstants(false, 2, true, NIL, isMin ? "math.min" : "math.max");
         }).getNode(0).wrapNoCaptures();
     }
 }

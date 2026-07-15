@@ -10,8 +10,10 @@ import com.oracle.truffle.api.object.Shape;
 
 import java.util.Arrays;
 
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+
 @ExportLibrary(InteropLibrary.class)
-public class LuaTable extends LuaObject {
+public final class LuaTable extends LuaObject {
     @DynamicField
     private Object _obj0;
     @DynamicField
@@ -36,7 +38,7 @@ public class LuaTable extends LuaObject {
     @ExportMessage
     public Object readHashValue(Object key, @CachedLibrary("this") DynamicObjectLibrary objectLibrary) {
         Object coercedKey = key;
-        if (key == null) {
+        if (key == NIL) {
             throw new LuaError("table index is nil");
         }
         if (key instanceof Double d) {
@@ -47,13 +49,13 @@ public class LuaTable extends LuaObject {
                 coercedKey = d.longValue();
             }
         }
-        return objectLibrary.getOrDefault(this, coercedKey, null);
+        return objectLibrary.getOrDefault(this, coercedKey, NIL);
     }
 
     @ExportMessage
     public void writeHashEntry(Object key, Object value, @CachedLibrary("this") DynamicObjectLibrary objectLibrary) {
         Object coercedKey = key;
-        if (key == null) {
+        if (key == NIL) {
             throw new LuaError("table index is nil");
         }
         if (key instanceof Double d) {

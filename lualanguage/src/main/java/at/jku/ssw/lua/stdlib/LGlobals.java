@@ -5,10 +5,7 @@ import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.parsing.LuaParsingException;
-import at.jku.ssw.lua.types.LuaError;
-import at.jku.ssw.lua.types.LuaFunction;
-import at.jku.ssw.lua.types.LuaMetaObject;
-import at.jku.ssw.lua.types.LuaTable;
+import at.jku.ssw.lua.types.*;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.TruffleStackTraceElement;
@@ -29,6 +26,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static at.jku.ssw.lua.types.LuaNil.NIL;
 import static at.jku.ssw.lua.utils.BcOpUtils.coerceStringToNumber;
 import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
@@ -89,11 +87,11 @@ public class LGlobals {
 
     public static Object getmetatable(Object obj, DynamicObjectLibrary lib) {
         if (!(obj instanceof LuaMetaObject mobj)) {
-            return null;
+            return NIL;
         }
         LuaTable mtbl = mobj.getMetatable();
         Object metameta = mtbl.readHashValue("__metatable", lib);
-        return metameta == null ? mtbl : metameta;
+        return metameta == NIL ? mtbl : metameta;
     }
 
     public static LuaTable setmetatable(Object obj, Object meta) {
@@ -110,19 +108,28 @@ public class LGlobals {
     public static String tostring(Object obj) {
         // TODO enable meta
         return switch (obj) {
-            case null -> "nil";
+            case LuaNil ignored -> "nil";
             case String s -> s;
-            case Number n -> n.toString();
+            case Long l -> l.toString();
+            case Double d -> doubleToString(d);
             case Boolean b -> b.toString();
-            default -> luaTypeOf(obj) + ": 0x" + Integer.toHexString(obj.hashCode());
+            case null, default -> luaTypeOf(obj) + ": 0x" + Integer.toHexString(obj.hashCode());
         };
     }
 
-    public static Number tonumber(Object obj) {
+    @TruffleBoundary
+    private static String doubleToString(double d) {
+        return Double.toString(d);
+    }
+
+    public static Object tonumber(Object obj) {
         return switch (obj) {
             case Number n -> n;
-            case String s -> coerceStringToNumber(s);
-            case null, default -> null;
+            case String s -> {
+                var coercionRes = coerceStringToNumber(s);
+                yield coercionRes == null ? NIL : coercionRes;
+            }
+            case null, default -> NIL;
         };
     }
 
@@ -170,8 +177,8 @@ public class LGlobals {
             throw new RuntimeException("unexpected type " + tbl.getShape().getClass().getName());
         }
         PropertyMap propertyMap = shape.getPropertyMap();
-        final Object nextKey;
-        if (objKey == null) {
+        Object nextKey;
+        if (objKey == NIL) {
             nextKey = DynObjReflectionHacks.getFirstKey(propertyMap);
         } else {
             if (!propertyMap.containsKey(objKey)) {
@@ -181,8 +188,9 @@ public class LGlobals {
             }
             nextKey = DynObjReflectionHacks.getNextProperty(propertyMap, objKey);
         }
-        var nextVal = nextKey != null && propertyMap.containsKey(nextKey)
-                ? propertyMap.get(nextKey).get(tbl, shape) : null;
+        nextKey = nextKey == null ? NIL : nextKey;
+        var nextVal = nextKey != NIL && propertyMap.containsKey(nextKey)
+                ? propertyMap.get(nextKey).get(tbl, shape) : NIL;
         return new Object[]{nextKey, nextVal};
     }
 
@@ -196,26 +204,26 @@ public class LGlobals {
                 if (tbl instanceof LuaMetaObject metaObj && metaObj.hasMetatable() &&
                         DynamicObjectLibrary.getUncached().containsKey(metaObj.getMetatable(), "__pairs")) {
                     Object result = LuaBytecodeRootNode.FunctionCall.doGeneral(
-                            DynamicObjectLibrary.getUncached().getOrDefault(metaObj.getMetatable(), "__pairs", null),
+                            DynamicObjectLibrary.getUncached().getOrDefault(metaObj.getMetatable(), "__pairs", NIL),
                             tbl
                     );
                     if (result instanceof Object[] arr) {
                         return new Object[]{
-                                arr.length > 0 ? arr[0] : null,
-                                arr.length > 1 ? arr[1] : null,
-                                arr.length > 2 ? arr[2] : null
+                                arr.length > 0 ? arr[0] : NIL,
+                                arr.length > 1 ? arr[1] : NIL,
+                                arr.length > 2 ? arr[2] : NIL
                         };
                     } else {
-                        return new Object[]{result, null, null};
+                        return new Object[]{result, NIL, NIL};
                     }
                 } else {
-                    return new Object[]{next, tbl, null};
+                    return new Object[]{next, tbl, NIL};
                 }
             });
             b.emitLoadArgument(0);
             b.endBuiltinFunction();
             b.endReturn();
-            b.endRoot().setConstants(false, 1, false, null, "pairs");
+            b.endRoot().setConstants(false, 1, false, NIL, "pairs");
         }).getNode(0).wrapNoCaptures();
     }
 
@@ -224,7 +232,7 @@ public class LGlobals {
             throw new LuaError("bad argument #1 to 'assert' (value expected)");
         }
         Object truthyness = params[0];
-        if (truthyness == null || truthyness instanceof Boolean b && !b) {
+        if (truthyness == NIL || truthyness instanceof Boolean b && !b) {
             throw new LuaError(params.length > 1 ? tostring(params[1]) : "assertion failed!");
         }
         return params;
@@ -251,18 +259,18 @@ public class LGlobals {
     public static LuaFunction dofile_(LuaLanguage lang) {
         // take the env of the calling function
         final Object upEnv;
-        List<TruffleStackTraceElement> luaTrace = TruffleStackTrace.getStackTrace(new LuaError(null));
+        List<TruffleStackTraceElement> luaTrace = TruffleStackTrace.getStackTrace(new LuaError(NIL));
         if (luaTrace.size() > 1 && luaTrace.get(luaTrace.size() - 2).getTarget().getRootNode() instanceof LuaBytecodeRootNode caller) {
             upEnv = caller.getEnv();
         } else {
-            upEnv = null;
+            upEnv = NIL;
         }
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             BytecodeLocal ldRes = b.createLocal();
             b.beginStoreLocal(ldRes); // local ldRes = asArray(load(READFILE(filename)))
             b.beginPackAsMultivalue();
-            b.beginBuiltinBiFunction((filename, code) -> __internalLoad__(lang, code, filename, null, upEnv));
+            b.beginBuiltinBiFunction((filename, code) -> __internalLoad__(lang, code, filename, NIL, upEnv));
             b.emitLoadArgument(0);
             b.beginBuiltinFunction(filename -> {
                 if (!(filename instanceof String s)) {
@@ -433,6 +441,7 @@ public class LGlobals {
     }
 
     public static Object __internalLoad__(Object pLang, Object chunk, Object chunkname, Object mode, Object env) {
+        assert env != null;
         if (!(pLang instanceof LuaLanguage lang)) {
             throw new IllegalStateException("this should be impossible");
         }
@@ -440,9 +449,9 @@ public class LGlobals {
             // TODO allow chunk to be a function that incrementally loads the code
             throw new LuaError("bad argument #1 to 'load' (string expected, got %s)".formatted(luaTypeOf(chunk)));
         }
-        if (env == null) {
+        if (env == NIL) {
             // take the env of the calling function if no env was provided
-            List<TruffleStackTraceElement> luaTrace = TruffleStackTrace.getStackTrace(new LuaError(null));
+            List<TruffleStackTraceElement> luaTrace = TruffleStackTrace.getStackTrace(new LuaError(NIL));
             if (luaTrace.size() > 1 && luaTrace.get(luaTrace.size() - 2).getTarget().getRootNode() instanceof LuaBytecodeRootNode caller) {
                 env = caller.getEnv();
             }

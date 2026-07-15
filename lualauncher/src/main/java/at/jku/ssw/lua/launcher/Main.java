@@ -12,7 +12,6 @@ import at.jku.ssw.lua.utils.Tuple;
 import com.oracle.truffle.api.TruffleStackTrace;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
-import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 
 import java.io.File;
@@ -170,7 +169,7 @@ public class Main {
         // generate the context and execute things
         try (var ctx = Context.newBuilder(LuaLanguage.ID).in(System.in).out(System.out).allowAllAccess(true).build()) {
             // initialize and get _ENV
-            Value env = ctx.eval(Source.newBuilder(LuaLanguage.ID, "_ENV.arg = {}; return _ENV", "internal_env_getter").build());
+            Value env = LuaLanguage.eval(ctx, "internal_env_getter.lua", "_ENV.arg = {}; return _ENV");
             // initialize _ENV.package.path
             env.getHashValue("package").putHashEntry("path", luaPath);
             // add script arguments to _ENV.arg
@@ -186,15 +185,14 @@ public class Main {
                 }
                 var exec = toExecute.get(i);
                 try {
-                    ctx.parse(Source.newBuilder(LuaLanguage.ID, exec.y(), exec.x()).build()).executeVoid(
-                            i < toExecute.size() - 1
-                                    ? Singletons.EMPTY_OBJ_ARRAY // this is a pre-script thing, do not pass args
-                                    : new Object[]{realArgs} // this is the main script, pass all the arguments
+                    LuaLanguage.eval(ctx, exec.x(), exec.y(), i < toExecute.size() - 1
+                            ? Singletons.EMPTY_OBJ_ARRAY // this is a pre-script thing, do not pass args
+                            : new Object[]{realArgs} // this is the main script, pass all the arguments
                     );
                 } catch (PolyglotException e) {
                     e.printStackTrace();
                     Value guestThrow = e.getGuestObject();
-                    if (guestThrow.isException()) {
+                    if (guestThrow != null && guestThrow.isException()) {
                         Exception actualException = guestThrow.as(Exception.class);
                         if (actualException instanceof LuaError error) {
                             // TODO conform to -W

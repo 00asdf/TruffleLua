@@ -4,6 +4,7 @@ import at.jku.ssw.lua.parsing.LuaLexer;
 import at.jku.ssw.lua.parsing.LuaParsingException;
 import at.jku.ssw.lua.types.LuaFunction;
 import at.jku.ssw.lua.types.LuaMetaObject;
+import at.jku.ssw.lua.types.LuaNil;
 import at.jku.ssw.lua.types.LuaTable;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
@@ -16,12 +17,21 @@ public class BcOpUtils {
 
     public static Object resolveMetaBinary(String opMetaName, Object left, Object right, DynamicObjectLibrary lib) {
         Object callable = null;
-        if (left instanceof LuaMetaObject lm && lm.hasMetatable() && lib.containsKey(lm.getMetatable(), opMetaName)) {
+        if (left instanceof LuaTable lm && lm.hasMetatable() && lib.containsKey(lm.getMetatable(), opMetaName)) {
             callable = lm.getMetatable().readHashValue(opMetaName, lib);
-        } else if (right instanceof LuaMetaObject rm && rm.hasMetatable() && lib.containsKey(rm.getMetatable(), opMetaName)) {
+        } else if (hasMeta(opMetaName, left, lib)) {
+            callable = ((LuaMetaObject) left).getMetatable().readHashValue(opMetaName, lib);
+        } else if (right instanceof LuaTable rm && rm.hasMetatable() && lib.containsKey(rm.getMetatable(), opMetaName)) {
             callable = rm.getMetatable().readHashValue(opMetaName, lib);
+        } else if (hasMeta(opMetaName, right, lib)) {
+            callable = ((LuaMetaObject) right).getMetatable().readHashValue(opMetaName, lib);
         }
         return callable;
+    }
+
+    @CompilerDirectives.TruffleBoundary
+    private static boolean hasMeta(String opMetaName, Object val, DynamicObjectLibrary lib) {
+        return val instanceof LuaMetaObject v && LuaMetaObject.hasMetatable(v) && lib.containsKey(LuaMetaObject.getMetatable(v), opMetaName);
     }
 
     public static Object adjustToOneValue(Object multival) {
@@ -65,16 +75,23 @@ public class BcOpUtils {
 
     public static String luaTypeOf(Object obj) {
         return switch (obj) {
-            case null -> "nil";
+            case null -> "__java_null__";
+            case LuaNil ignore -> "nil";
             case Boolean ignore -> "boolean";
-            case Number ignore -> "number";
+            case Long ignore -> "number";
+            case Double ignore -> "number";
             case String ignore -> "string";
             case LuaTable ignored -> "table";
             case LuaFunction ignore -> "function";
             // case LuaCoroutine ignored -> "thread";
             case Object[] ignored -> "__multivalue__";
-            default -> "__unknown_type_[%s]__".formatted(obj.getClass().getName());
+            default -> unknownTypeOf(obj);
         };
+    }
+
+    @CompilerDirectives.TruffleBoundary
+    private static String unknownTypeOf(Object obj) {
+        return "__unknown_type_[%s]__".formatted(obj.getClass().getName());
     }
 
     public static boolean isIntCoercible(Number number) {

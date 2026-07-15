@@ -17,6 +17,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
 
+import static at.jku.ssw.lua.types.LuaNil.NIL;
 import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LPackage {
@@ -46,13 +47,13 @@ public class LPackage {
         if (!(path instanceof String spath)) {
             throw new LuaError("bad argument #2 to 'searchpath' (string expected, got %s)".formatted(luaTypeOf(path)));
         }
-        if (sep == null) {
+        if (sep == NIL) {
             sep = ".";
         }
         if (!(sep instanceof String ssep)) {
             throw new LuaError("bad argument #3 to 'searchpath' (string or nil expected, got %s)".formatted(luaTypeOf(name)));
         }
-        if (rep == null) {
+        if (rep == NIL) {
             rep = File.pathSeparator;
         }
         if (!(rep instanceof String srep)) {
@@ -73,7 +74,7 @@ public class LPackage {
             }
         }
         return new Object[]{
-                null,
+                NIL,
                 String.join("\n\t", tried)
         };
 
@@ -91,7 +92,7 @@ public class LPackage {
             b.emitLoadArgument(0);
             b.endIndexedAccess();
             b.endReturn();
-            b.endRoot().setConstants(false, 1, false, null, "package.searchers[1]");
+            b.endRoot().setConstants(false, 1, false, NIL, "package.searchers[1]");
         }).getNode(0).wrapNoCaptures(), lib);
 
         Object searchPath = packageTbl.readHashValue("searchpath", lib);
@@ -117,11 +118,11 @@ public class LPackage {
             b.beginToBoolean();
             b.beginEquals();
             b.emitLoadLocal(target);
-            b.emitLoadNull();
+            b.emitLoadConstant(NIL);
             b.endEquals();
             b.endToBoolean();
             b.beginReturn();
-            b.emitLoadNull();
+            b.emitLoadConstant(NIL);
             b.endReturn();
             b.endIfThen();
 

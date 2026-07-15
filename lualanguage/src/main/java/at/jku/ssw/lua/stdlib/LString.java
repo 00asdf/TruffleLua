@@ -3,6 +3,8 @@ package at.jku.ssw.lua.stdlib;
 import at.jku.ssw.lua.parsing.LuaLexer;
 import at.jku.ssw.lua.parsing.LuaParsingException;
 import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaNil;
+import com.oracle.truffle.api.CompilerDirectives;
 
 import java.util.ArrayList;
 import java.util.IllegalFormatException;
@@ -10,6 +12,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static at.jku.ssw.lua.types.LuaNil.NIL;
 import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LString {
@@ -19,7 +22,7 @@ public class LString {
 
     private static final Pattern LUA_QFMT = Pattern.compile("(^|[^%])%q");
 
-
+    @CompilerDirectives.TruffleBoundary
     public static String format(Object format, Object... args) {
         if (!(format instanceof String fmt)) {
             throw new LuaError("bad argument #1 to 'format' (string expected, got %s)".formatted(luaTypeOf(format)));
@@ -154,7 +157,7 @@ public class LString {
                     public String apply(Matcher matcher) {
                         i++;
                         return switch (qFmtArgs.get(i)) {
-                            case null -> "nil";
+                            case LuaNil ignored -> "nil";
                             case String s ->
                                 // do the necessary escapes
                                     s.replaceAll("\\\\", "\\\\")
@@ -207,7 +210,7 @@ public class LString {
             i = ni.intValue();
         }
         int j;
-        if (pj == null) {
+        if (pj == NIL) {
             j = -1;
         } else if (!(pj instanceof Number nj)) {
             throw new LuaError("bad argument #3 to 'sub' (number expected, got %s)".formatted(luaTypeOf(pi)));

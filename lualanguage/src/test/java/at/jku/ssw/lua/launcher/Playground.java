@@ -1,115 +1,115 @@
 package at.jku.ssw.lua.launcher;
 
 import at.jku.ssw.lua.LuaBytecodeRootNode;
-import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
-import at.jku.ssw.lua.LuaEnvFactory;
 import at.jku.ssw.lua.LuaLanguage;
-import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.stdlib.LGlobals;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaExitException;
 import com.oracle.truffle.api.TruffleStackTrace;
-import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
-import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.util.Arrays;
-import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 public class Playground {
 
+    @SuppressWarnings("rawtypes")
+    private static final Consumer NOP = ignored -> {
+    };
+
+    @SuppressWarnings("unchecked")
+    private static <T> Consumer<T> getNop() {
+        return NOP;
+    }
+
     @Test
     public void aLotOfFun() {
-        String src = """
-                print("started ...")
-                
-                local myUpValue = "initial upvalue state"
-                local function printTheValue()
-                    print(myUpValue)
-                end
-                printTheValue()
-                myUpValue = "other upvalue state"
-                printTheValue()
-                
-                local myObj = {
-                    myField = "testing field"
-                }
-                function myObj:theMethod(msg)
-                    print(msg, self.myField)
-                end
-                print(myObj.theMethod)
-                myObj:theMethod("contents of the field:")
-                
-                local a, b = "original a", "original b"
-                a, b = b, a
-                print("now a:", a)
-                print("now b:", b)
-                local t = {
-                    testKey = 1,
-                    "!",
-                }
-                local c
-                t[5], c = a, b
-                print(t[5], c)
-                hidden = {}
-                setmetatable(t, {
-                    __newindex = function(t, k, v) hidden[k] = v end
-                })
-                t[2] = "?"
-                -- exclamation = "!"
-                local function concat(a, b)
-                    return a..b
-                end
-                local myString = "Hello World" .. t[1] .. hidden[2] .. concat(...)
-                print("This is Lua")
-                for i = 1, 9223372036854775807, 4611686018427387904 do
-                    print(i)
-                end
-                print(pcall(function() error("my error message") end))
-                print()
-                
-                function loading()
-                    load("print('nested in load')")()
-                end
-                loading()
-                
-                local metaCall = setmetatable({}, {__call = function() print("successful meta call") end})
-                metaCall()
-                
-                ;(function() end)() -- nop
-                
-                _EXT["nil"] = {
-                    test = function(self)
-                        print("found extension of nil")
-                    end
-                }
-                nil:test()
-                
-                print("format test '%s'":format("haha"))
-                
-                local multival1, multival2 = (function() return "ha 1", "ha 2" end)()
-                print(multival1, multival2)
-                
-                return myString
-                """;
-        var myEnv = LuaEnvFactory.of(null).createEnv();
-        var parser = new LuaBytecodeParser(null, "megatest.lua", src, myEnv);
-        var rootNode = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, parser).getNode(0);
-        Object result = rootNode.getCallTarget().call((Object) new Object[]{" and more", ", maybe"});
-        String strified = result instanceof Object[] rarr ? Arrays.toString(rarr) : Objects.toString(result);
-        System.out.println("\nJAVA RESULT: " + strified);
+        runLuaChecked(r -> {
+                    String strified = r.toString();
+                    System.out.println("\nJAVA RESULT: " + strified);
+                },
+                """
+                        print("started ...")
+                        
+                        local myUpValue = "initial upvalue state"
+                        local function printTheValue()
+                            print(myUpValue)
+                        end
+                        printTheValue()
+                        myUpValue = "other upvalue state"
+                        printTheValue()
+                        
+                        local myObj = {
+                            myField = "testing field"
+                        }
+                        function myObj:theMethod(msg)
+                            print(msg, self.myField)
+                        end
+                        print(myObj.theMethod)
+                        myObj:theMethod("contents of the field:")
+                        
+                        local a, b = "original a", "original b"
+                        a, b = b, a
+                        print("now a:", a)
+                        print("now b:", b)
+                        local t = {
+                            testKey = 1,
+                            "!",
+                        }
+                        local c
+                        t[5], c = a, b
+                        print(t[5], c)
+                        hidden = {}
+                        setmetatable(t, {
+                            __newindex = function(t, k, v) hidden[k] = v end
+                        })
+                        t[2] = "?"
+                        -- exclamation = "!"
+                        local function concat(a, b)
+                            return a..b
+                        end
+                        local myString = "Hello World" .. t[1] .. hidden[2] .. concat(...)
+                        print("This is Lua")
+                        for i = 1, 9223372036854775807, 4611686018427387904 do
+                            print(i)
+                        end
+                        print(pcall(function() error("my error message") end))
+                        print()
+                        
+                        function loading()
+                            load("print('nested in load')")()
+                        end
+                        loading()
+                        
+                        local metaCall = setmetatable({}, {__call = function() print("successful meta call") end})
+                        metaCall()
+                        
+                        ;(function() end)() -- nop
+                        
+                        _EXT["nil"] = {
+                            test = function(self)
+                                print("found extension of nil")
+                            end
+                        }
+                        nil:test()
+                        
+                        print("format test '%s'":format("haha"))
+                        
+                        local multival1, multival2 = (function() return "ha 1", "ha 2" end)()
+                        print(multival1, multival2)
+                        
+                        return myString
+                        """, " and more", ", maybe");
     }
 
 
     @Test
     public void upValues() {
-        String src = """
+        runLua("""
                 local constUp = "i am a constant string"
                 local function pConstUp()
                     print(constUp)
@@ -126,12 +126,7 @@ public class Playground {
                 pMutUp()
                 print()
                 
-                """;
-
-        var env = LuaEnvFactory.of(null).createEnv();
-        var rootFunc = LuaBytecodeRootNodeGen.create(null, BytecodeConfig.DEFAULT, new LuaBytecodeParser(null, "upvalues.lua", src, env))
-                .getNode(0).wrapNoCaptures();
-        rootFunc.call();
+                """);
     }
 
     @Test
@@ -335,24 +330,39 @@ public class Playground {
         runLua("print('Hello World! :D'); return 0");
     }
 
-
-    public static Value runLua(String code, Object... args) {
-        return runLua(env -> {
-        }, code, args);
+    @Test
+    public void testEmpty() {
+        runLua("");
     }
 
-    public static Value runLua(Consumer<Value> envModifier, String code, Object... args) {
+
+    public static void runLua(String code, Object... args) {
+        runLua(getNop(), code, args);
+    }
+
+    public static void runLua(Consumer<Value> envModifier, String code, Object... args) {
+        runLuaChecked(envModifier, getNop(), code, args);
+    }
+
+
+    public static void runLuaChecked(Consumer<Value> resultChecker, String code, Object... args) {
+        runLuaChecked(getNop(), resultChecker, code, args);
+    }
+
+    public static void runLuaChecked(Consumer<Value> envModifier, Consumer<Value> resultChecker, String code, Object... args) {
         try (var ctx = Context.newBuilder(LuaLanguage.ID).in(System.in).out(System.out).allowAllAccess(true).build()) {
-            Value env = ctx.eval(Source.newBuilder(LuaLanguage.ID, "return _ENV", "internal_env_getter").build());
+            Value env = LuaLanguage.eval(ctx, "internal_env_getter", "return _ENV");
             envModifier.accept(env);
-            return ctx.parse(Source.newBuilder(LuaLanguage.ID, code, "test.lua").build()).execute(new Object[]{args});
+            Value result = LuaLanguage.eval(ctx, "test.lua", code, args);
+            resultChecker.accept(result);
         } catch (IOException e) {
             throw new RuntimeException(e);
         } catch (PolyglotException e) {
             e.printStackTrace();
             Value guestThrow = e.getGuestObject();
-            if (guestThrow.isException()) {
+            if (guestThrow != null && guestThrow.isException()) {
                 Exception actualException = guestThrow.as(Exception.class);
+                semiNiceTruffleStackFormat(actualException);
                 if (actualException instanceof LuaError error) {
                     System.err.println("LuaError: %s\n%s".formatted(
                             LGlobals.tostring(error.msg),

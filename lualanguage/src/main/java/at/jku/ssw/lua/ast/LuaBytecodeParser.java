@@ -19,6 +19,8 @@ import com.oracle.truffle.api.bytecode.BytecodeParser;
 
 import java.util.Stack;
 
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+
 public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.Builder> {
 
     private final LuaLanguage lang;
@@ -51,11 +53,25 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
         public void visitFunctionDef(FunctionDefNode functionDefNode) {
             b.beginRoot();
             rootContext.push(new RootContext());
+            if (functionDefNode.isChunk()) {
+                assert functionDefNode.hasVararg();
+                // unwrap params into plain Object[]
+                var varargAccessor = functionDefNode.accessors()[functionDefNode.accessors().length - 1];
+                BytecodeLocal chunkVararg = b.createLocal();
+                varargAccessor.getVariable().initDeclared(chunkVararg);
+                varargAccessor.getVariable().setWritten(functionDefNode.pos());
+                b.beginStoreLocal(chunkVararg);
+                b.beginUnwrapChunkParams();
+                b.emitLoadArgument(varargAccessor.getVariable().argIdx);
+                b.endUnwrapChunkParams();
+                b.endStoreLocal();
+            }
             var accessors = functionDefNode.accessors();
             for (int i = 0; i < accessors.length; i++) {
                 LocalVariableAccessor access = accessors[i];
-                if (access.isArgument()) {
+                if (access.isArgument() || functionDefNode.isChunk() && i == accessors.length - 1) {
                     // we do not need to make constant arguments mutable
+                    // we also already took care of chunk vararg
                     continue;
                 }
                 // BytecodeLocal local = b.createLocal(variable.name, variable);
@@ -66,6 +82,10 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                 b.endStoreLocal();
             }
             functionDefNode.body().accept(this);
+            // add a return nil at the end to ensure propper return values
+            b.beginReturn();
+            b.emitLoadConstant(NIL);
+            b.endReturn();
             rootContext.pop();
             String internalFuncName = "%s %s".formatted(sourceName, functionDefNode.pos().sourcePos());
             LuaBytecodeRootNode lFunc = b.endRoot().setConstants(functionDefNode.captures().length > 0,
@@ -123,7 +143,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             b.beginReturn();
             AST[] expressions = returnNode.expressions();
             if (expressions.length == 0) {
-                b.emitLoadNull();
+                b.emitLoadConstant(NIL);
             } else if (expressions.length == 1) {
                 expressions[0].accept(this);
             } else {
@@ -212,7 +232,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             if (myVar.isClosable) {
                 // init this variable with nil
                 b.beginStoreLocal(bcLocal);
-                b.emitLoadNull();
+                b.emitLoadConstant(NIL);
                 b.endStoreLocal();
                 // wrap this in a try-catch-finally and a block
                 b.beginTryCatchOtherwise(() -> emitClose(localDeclarationNode.local(), false));
@@ -241,7 +261,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
                 // emit the value
                 if (expressions.length == 0) {
-                    b.emitLoadNull();
+                    b.emitLoadConstant(NIL);
                 } else if (expressions.length == 1) {
                     AST firstVal = expressions[0];
                     boolean multiProtection = canBeMultiValue(firstVal);
@@ -367,12 +387,9 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
         @Override
         public void visitEnvAccess(EnvAccessNode envAccessNode) {
+            assert _ENV != null : "use NIL instead";
             // _ENV is a constant that is local to each chunk (i.e. parsed unit)
-            if (_ENV == null) {
-                b.emitLoadNull();
-            } else {
-                b.emitLoadConstant(_ENV);
-            }
+            b.emitLoadConstant(_ENV);
         }
 
         @Override
@@ -438,7 +455,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             b.beginIfThen(); // if callable == nil then callable = _ENV._EXT.<objType>.<key> end
             b.beginEquals();
             b.emitLoadLocal(callableLocal);
-            b.emitLoadNull();
+            b.emitLoadConstant(NIL);
             b.endEquals();
             // load possible deference to _ENV._EXT.<objType>.<key> into callable
             b.beginStoreLocal(callableLocal);
@@ -639,7 +656,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
         public void visitConstant(ConstantNode constantNode) {
             Token tk = constantNode.tok();
             if (tk.type() == TokenType.NIL) {
-                b.emitLoadNull();
+                b.emitLoadConstant(NIL);
             } else {
                 b.emitLoadConstant(switch (tk.type()) {
                     case TRUE -> true;

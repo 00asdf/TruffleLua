@@ -1,6 +1,7 @@
 package at.jku.ssw.lua;
 
 import at.jku.ssw.lua.ast.LuaBytecodeParser;
+import at.jku.ssw.lua.types.LuaObjectArrayWrapper;
 import at.jku.ssw.lua.types.LuaTable;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.TruffleLanguage;
@@ -8,6 +9,10 @@ import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.bytecode.BytecodeRootNodes;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.source.Source;
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Value;
+
+import java.io.IOException;
 
 @TruffleLanguage.Registration(id = LuaLanguage.ID)
 public class LuaLanguage extends TruffleLanguage<LuaLanguage> {
@@ -49,5 +54,9 @@ public class LuaLanguage extends TruffleLanguage<LuaLanguage> {
         BytecodeRootNodes<LuaBytecodeRootNode> nodes = LuaBytecodeRootNodeGen.create(this, BytecodeConfig.DEFAULT, new LuaBytecodeParser(this, source.getName(), chars, luaEnv));
         LuaBytecodeRootNode root = nodes.getNode(0).setConstants(false, 1, true, luaEnv, "main::" + source.getName());
         return root.getCallTarget();
+    }
+
+    public static Value eval(Context ctx, String name, CharSequence source, Object... args) throws IOException {
+        return ctx.parse(org.graalvm.polyglot.Source.newBuilder(ID, source, name).build()).execute(new LuaObjectArrayWrapper(args));
     }
 }
