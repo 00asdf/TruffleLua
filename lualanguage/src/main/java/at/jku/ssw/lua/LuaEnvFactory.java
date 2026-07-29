@@ -4,11 +4,16 @@ import at.jku.ssw.lua.stdlib.*;
 import at.jku.ssw.lua.types.LuaFunction;
 import at.jku.ssw.lua.types.LuaTable;
 import at.jku.ssw.lua.utils.QuadFunction;
+import at.jku.ssw.lua.utils.QuintFunction;
+import at.jku.ssw.lua.utils.TriConsumer;
 import at.jku.ssw.lua.utils.TriFunction;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.library.LibraryFactory;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
+import org.apache.commons.rng.core.source64.XoShiRo256StarStar;
 
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.function.*;
 
 
@@ -39,12 +44,11 @@ public class LuaEnvFactory {
 
     public LuaTable createEnv() {
         env.writeHashEntry("assert", wrapVariadic(LGlobals::luaAssert, "assert"), lib);
-        // dofile
         env.writeHashEntry("dofile", LGlobals.dofile_(lang), lib);
         env.writeHashEntry("error", wrapVoid(LGlobals::error, "error"), lib);
         env.writeHashEntry("_G", env, lib);
         env.writeHashEntry("getmetatable", wrap(obj -> LGlobals.getmetatable(obj, lib), "getmetatable"), lib);
-        // ipairs
+        env.writeHashEntry("ipairs", LGlobals.ipairs_(lang), lib);
         env.writeHashEntry("load", LGlobals.load_(lang, env), lib);
         // loadfile
         LuaFunction luaNext = wrap(LGlobals::next, "next");
@@ -56,11 +60,10 @@ public class LuaEnvFactory {
         env.writeHashEntry("rawget", LGlobals.rawget_(lang, env), lib);
         // rawlen
         env.writeHashEntry("rawset", LGlobals.rawset_(lang, env), lib);
-        // select
+        env.writeHashEntry("select", wrapBiVariadic(LGlobals::select, "select"), lib);
         env.writeHashEntry("setmetatable", wrap(LGlobals::setmetatable, "setmetatable"), lib);
         env.writeHashEntry("tonumber", wrap(LGlobals::tonumber, "tonumber"), lib);
         env.writeHashEntry("tostring", wrap(LGlobals::tostring, "tostring"), lib);
-        // type
         env.writeHashEntry("type", wrap(LGlobals::type, "type"), lib);
         env.writeHashEntry("_VERSION", "Lua 5.4", lib);
         // warn
@@ -105,17 +108,40 @@ public class LuaEnvFactory {
 
     private LuaTable createTable() {
         LuaTable tbl = lang.createTable();
-
+        tbl.writeHashEntry("concat", LTable.concat_(lang), lib);
+        tbl.writeHashEntry("create", LTable.create_(lang), lib);
+        tbl.writeHashEntry("insert", wrapVoid(LTable::insert, "table.insert"), lib);
+        tbl.writeHashEntry("move", wrap(LTable::move, "table.move"), lib);
+        tbl.writeHashEntry("pack", LTable.pack_(lang), lib);
+        tbl.writeHashEntry("remove", wrapVoid(LTable::remove, "table.remove"), lib);
+        tbl.writeHashEntry("sort", LTable.sort_(lang, env), lib);
+        tbl.writeHashEntry("unpack", wrap(LTable::unpack, "table.unpack"), lib);
         return tbl;
     }
 
     private LuaTable createMath() {
+        // PRNG local to the current math table
+        XoShiRo256StarStar prng;
+        try {
+            var secureRandom = SecureRandom.getInstanceStrong();
+            prng = new XoShiRo256StarStar(secureRandom.nextLong(), secureRandom.nextLong(), secureRandom.nextLong(), secureRandom.nextLong());
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException(e);
+        }
         LuaTable math = lang.createTable();
         math.writeHashEntry("abs", wrap(LMath::abs, "math.abs"), lib);
         math.writeHashEntry("cos", wrap(LMath::cos, "math.cos"), lib);
+        math.writeHashEntry("exp", wrap(LMath::exp, "math.exp"), lib);
         math.writeHashEntry("floor", wrap(LMath::floor, "math.floor"), lib);
+        math.writeHashEntry("huge", LMath.huge, lib);
+        math.writeHashEntry("log", wrap(LMath::log, "math.log"), lib);
         math.writeHashEntry("max", LMath.max_(lang), lib);
+        math.writeHashEntry("maxinteger", LMath.maxinteger, lib);
         math.writeHashEntry("min", LMath.min_(lang), lib);
+        math.writeHashEntry("mininteger", LMath.mininteger, lib);
+        math.writeHashEntry("pi", LMath.pi, lib);
+        math.writeHashEntry("random", LMath.random_(lang, prng), lib);
+        math.writeHashEntry("randomseed", LMath.randomseed_(lang, prng), lib);
         math.writeHashEntry("sin", wrap(LMath::sin, "math.sin"), lib);
         math.writeHashEntry("sqrt", wrap(LMath::sqrt, "math.sqrt"), lib);
         return math;
@@ -214,6 +240,22 @@ public class LuaEnvFactory {
         }).getNode(0).wrapNoCaptures();
     }
 
+    private LuaFunction wrap(QuintFunction<Object, Object, Object, Object, Object, ? extends Object> func, String name) {
+        return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            b.beginReturn();
+            b.beginBuiltinQuintFunction(func);
+            b.emitLoadArgument(0);
+            b.emitLoadArgument(1);
+            b.emitLoadArgument(2);
+            b.emitLoadArgument(3);
+            b.emitLoadArgument(4);
+            b.endBuiltinQuintFunction();
+            b.endReturn();
+            b.endRoot().setConstants(false, 5, false, env, name);
+        }).getNode(0).wrapNoCaptures();
+    }
+
     private LuaFunction wrapVoid(Consumer<Object> func, String name) {
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
@@ -236,6 +278,20 @@ public class LuaEnvFactory {
             b.endBuiltinBiConsumer();
             b.endReturn();
             b.endRoot().setConstants(false, 2, false, env, name);
+        }).getNode(0).wrapNoCaptures();
+    }
+
+    private LuaFunction wrapVoid(TriConsumer<Object, Object, Object> func, String name) {
+        return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            b.beginReturn();
+            b.beginBuiltinTriConsumer(func);
+            b.emitLoadArgument(0);
+            b.emitLoadArgument(1);
+            b.emitLoadArgument(2);
+            b.endBuiltinTriConsumer();
+            b.endReturn();
+            b.endRoot().setConstants(false, 3, false, env, name);
         }).getNode(0).wrapNoCaptures();
     }
 

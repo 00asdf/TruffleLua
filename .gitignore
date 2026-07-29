@@ -40,3 +40,4 @@ build/
 
 awfy/
 /out/
+/SpLuabench.lua

@@ -335,6 +335,49 @@ public class Playground {
         runLua("");
     }
 
+    @Test
+    public void testSorted() {
+        runLua("""
+                local t = {3, 2, 1}
+                table.sort(t)
+                for i=1, 3 do
+                    if not t[i] == i then
+                        error()
+                    end
+                end
+                """);
+    }
+
+    @Test
+    public void testIpairs() {
+        runLua("""
+                print("#break")
+                local t = {1, 2, 3}
+                print(#t)
+                for k, v in ipairs(t) do
+                    print("ipairs", k, v)
+                end
+                """);
+    }
+
+    @Test
+    public void testClosableRethrow() {
+        runLua("""
+                local function f()
+                    local a<close> = setmetatable({}, {
+                        __close = function(tbl, e)
+                            print("closing with error", tbl, e)
+                        end
+                    })
+                    error("controlled error")
+                end
+                local ok, res = pcall(f)
+                if ok then
+                    error("test failed")
+                end
+                """);
+    }
+
 
     public static void runLua(String code, Object... args) {
         runLua(getNop(), code, args);

@@ -2,10 +2,7 @@ package at.jku.ssw.lua;
 
 import at.jku.ssw.lua.stdlib.LGlobals;
 import at.jku.ssw.lua.types.*;
-import at.jku.ssw.lua.utils.BcOpUtils;
-import at.jku.ssw.lua.utils.QuadFunction;
-import at.jku.ssw.lua.utils.QuintFunction;
-import at.jku.ssw.lua.utils.TriFunction;
+import at.jku.ssw.lua.utils.*;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -370,6 +367,11 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         public static Object doAdjust(Object[] values, Number idx) {
             return values.length > idx.intValue() ? values[idx.intValue()] : NIL;
         }
+
+        @Specialization
+        public static Object doError(Object[] values, Object idx) {
+            throw new LuaError("cannot select value with index of type '%s'".formatted(luaTypeOf(idx)));
+        }
     }
 
     @Operation
@@ -443,6 +445,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         public static void throwError(Object msg) {
             throw new LuaError(msg);
+        }
+    }
+
+    @Operation
+    public static final class RethrowLuaError {
+        @Specialization
+        public static void throwError(LuaError error) {
+            throw error;
         }
     }
 
@@ -1292,9 +1302,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class Len {
         @Specialization(guards = "noMeta(tbl, metaLib)")
         public static long doTable(LuaTable tbl,
-                                   @CachedLibrary(limit = "1") DynamicObjectLibrary metaLib,
-                                   @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
-            return tbl.luaLength(lib);
+                                   @CachedLibrary(limit = "1") DynamicObjectLibrary metaLib) {
+            return tbl.luaLength();
         }
 
         @Specialization
@@ -1304,16 +1313,24 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
         @Fallback
         public static Object doGeneral(Object value, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
-            Object callable = resolveMetaUnary("__unm", value, lib);
+            Object callable = resolveMetaUnary("__len", value, lib);
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, value));
             } else {
-                throw new LuaError("attempt to unm a '%s'".formatted(luaTypeOf(value)));
+                throw new LuaError("attempt to len a '%s'".formatted(luaTypeOf(value)));
             }
         }
 
         public static boolean noMeta(LuaTable tbl, DynamicObjectLibrary lib) {
             return !tbl.hasMetatable() || !lib.containsKey(tbl, "__len");
+        }
+
+        public static Object doWithDispatch(Object elem) {
+            return switch (elem) {
+                case String s -> doString(s);
+                case LuaTable t when noMeta(t, DynamicObjectLibrary.getUncached()) -> doTable(t, null);
+                default -> doGeneral(elem, DynamicObjectLibrary.getUncached());
+            };
         }
     }
 
@@ -1336,16 +1353,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         public static void doTable(String errorMsg, LuaTable tbl, Object key, Object val,
                                    @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
-            if (key == NIL) {
-                throw new LuaError("table index is nil");
-            } else if (key instanceof Double d && d.isNaN()) {
-                throw new LuaError("table index is NaN");
-            }
-            if (val == NIL) {
-                lib.removeKey(tbl, tryCoerceKey(key));
-            } else {
-                lib.put(tbl, tryCoerceKey(key), val);
-            }
+            tbl.writeHashEntry(key, val, lib);
         }
 
         @Fallback
@@ -1375,22 +1383,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization(guards = {"key != NIL.asObj()", "!isNaN(key)", "isNoOverload(table, key, lib)"})
         public static void doDefault(LuaTable table, Object key, Object value,
                                      @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
-            if (value == NIL) {
-                lib.removeKey(table, tryCoerceKey(key));
-            } else {
-                lib.put(table, tryCoerceKey(key), value);
-            }
+            table.writeHashEntry(key, value, lib);
         }
 
         @Specialization(guards = {"key != NIL.asObj()", "!isNaN(key)", "isTableOverload(indexable, key, lib)"})
         public static void doTableOverload(LuaMetaObject indexable, Object key, Object value,
                                            @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
             LuaTable tbl = resolveTable(indexable, key, lib);
-            if (value == NIL) {
-                lib.removeKey(tbl, tryCoerceKey(key));
-            } else {
-                lib.put(tbl, tryCoerceKey(key), value);
-            }
+            tbl.writeHashEntry(key, value, lib);
         }
 
         @Specialization(guards = {"key == NIL.asObj() || isNaN(key)", "!isCallOverload(indexable, key, lib)"})
@@ -1730,6 +1730,16 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     }
 
     @Operation
+    @ConstantOperand(name = "func", type = QuintFunction.class)
+    public static final class BuiltinQuintFunction {
+        @Specialization
+        @SuppressWarnings("unchecked")
+        public static Object doCall(QuintFunction<?, ?, ?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2, Object arg3, Object arg4) {
+            return ((QuintFunction<Object, Object, Object, Object, Object, Object>) func).apply(arg0, arg1, arg2, arg3, arg4);
+        }
+    }
+
+    @Operation
     @ConstantOperand(name = "func", type = Consumer.class)
     public static final class BuiltinConsumer {
         @Specialization
@@ -1747,6 +1757,17 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @SuppressWarnings("unchecked")
         public static Object doCall(BiConsumer<?, ?> func, Object arg0, Object arg1) {
             ((BiConsumer<Object, Object>) func).accept(arg0, arg1);
+            return NIL;
+        }
+    }
+
+    @Operation
+    @ConstantOperand(name = "func", type = TriConsumer.class)
+    public static final class BuiltinTriConsumer {
+        @Specialization
+        @SuppressWarnings("unchecked")
+        public static Object doCall(TriConsumer<?, ?, ?> func, Object arg0, Object arg1, Object arg2) {
+            ((TriConsumer<Object, Object, Object>) func).accept(arg0, arg1, arg2);
             return NIL;
         }
     }

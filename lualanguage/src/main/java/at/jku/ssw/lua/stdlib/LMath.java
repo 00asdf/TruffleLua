@@ -6,58 +6,135 @@ import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaFunction;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
+import org.apache.commons.rng.core.source64.XoShiRo256StarStar;
+
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 
 import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
+import static at.jku.ssw.lua.utils.BcOpUtils.*;
 
 public class LMath {
+
     public static Number abs(Object val) {
-        if (val instanceof Long l) {
-            return Math.abs(l);
-        } else if (val instanceof Double d) {
-            return Math.abs(d);
-        } else {
-            throw new LuaError("bad argument #1 to 'abs' (number expected, got %s)".formatted(luaTypeOf(val)));
-        }
+        return val instanceof Long l ? Math.abs(l) : Math.abs(extractDoubleArg(val, 1, "cos"));
     }
 
     public static double cos(Object val) {
-        if (val instanceof Number n) {
-            return Math.cos(n.doubleValue());
-        } else {
-            throw new LuaError("bad argument #1 to 'cos' (number expected, got %s)".formatted(luaTypeOf(val)));
-        }
+        return Math.cos(extractDoubleArg(val, 1, "cos"));
+    }
+
+    public static double exp(Object val) {
+        return Math.exp(extractDoubleArg(val, 1, "exp"));
     }
 
     public static long floor(Object val) {
-        if (val instanceof Number n) {
-            return n.longValue();
-        } else {
-            throw new LuaError("bad argument #1 to 'floor' (number expected, got %s)".formatted(luaTypeOf(val)));
-        }
+        return val instanceof Long l ? l : (long) extractDoubleArg(val, 1, "floor");
+    }
+
+    public static final double huge = Double.POSITIVE_INFINITY;
+
+    public static double log(Object val, Object base) {
+        final double l = Math.log(extractDoubleArg(val, 1, "log"));
+        return base == NIL ? l : l / Math.log(extractIntegerArg(base, 2, "log"));
     }
 
     public static LuaFunction max_(LuaLanguage lang) {
         return createMinMax(lang, false);
     }
 
+    public static final long maxinteger = Long.MAX_VALUE;
+
     public static LuaFunction min_(LuaLanguage lang) {
         return createMinMax(lang, true);
     }
 
+    public static final long mininteger = Long.MIN_VALUE;
+
+    public static final double pi = Math.PI;
+
+    public static LuaFunction random_(LuaLanguage lang, XoShiRo256StarStar rand) {
+        return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            b.beginReturn();
+            b.beginBuiltinBiFunction((pm, pn) -> {
+                if (pm == NIL && pn != NIL) {
+                    throw new LuaError("bad argument #1 to 'randomseed' (number expected, got %s)".formatted(luaTypeOf(pm)));
+                }
+                long m = extractIntegerArg(pm, 0, 1, "random");
+                long n = extractIntegerArg(pn, 1, 2, "random");
+                // special cases
+                if (pm == NIL && pn == NIL) {
+                    // default floating point case
+                    return rand.nextDouble();
+                }
+                if (pn == NIL) {
+                    // only one arg
+                    if (m == 0) {
+                        // full integer case
+                        return rand.nextLong();
+                    } else if (m > 0) {
+                        // range [1, m]
+                        // TODO fix overflow
+                        return rand.nextLong(1, m + 1);
+                    } else {
+                        throw new LuaError("bad argument #1 to 'random' (interval is empty)");
+                    }
+                } else {
+                    // full bounds
+                    if (m <= n) {
+                        // valid range
+                        // TODO fix overflow
+                        return rand.nextLong(m, n + 1);
+                    } else {
+                        throw new LuaError("bad argument #2 to 'random' (interval is empty)");
+                    }
+                }
+            });
+            b.emitLoadArgument(0);
+            b.emitLoadArgument(1);
+            b.endBuiltinBiFunction();
+            b.endReturn();
+            b.endRoot().setConstants(false, 2, false, NIL, "random");
+        }).getNode(0).wrapNoCaptures();
+    }
+
+    public static LuaFunction randomseed_(LuaLanguage lang, XoShiRo256StarStar rand) {
+        return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            b.beginReturn();
+            b.beginBuiltinBiConsumer((px, py) -> {
+                if (px == NIL && py != NIL) {
+                    throw new LuaError("bad argument #1 to 'randomseed' (number expected, got %s)".formatted(luaTypeOf(px)));
+                }
+                final long x = extractIntegerArg(px, 0, 1, "randomseed");
+                final long y = extractIntegerArg(py, 0, 2, "randomseed");
+                if (px != NIL) {
+                    rand.restoreState(new XoShiRo256StarStar(x, y, 0, 0).saveState());
+                } else {
+                    try {
+                        // strong initialization of the random number generator
+                        var rng = SecureRandom.getInstanceStrong();
+                        rand.restoreState(new XoShiRo256StarStar(rng.nextLong(), rng.nextLong(), rng.nextLong(), rng.nextLong()).saveState());
+                    } catch (NoSuchAlgorithmException e) {
+                        throw new RuntimeException(e);
+                    }
+                }
+            });
+            b.emitLoadArgument(0);
+            b.emitLoadArgument(1);
+            b.endBuiltinBiConsumer();
+            b.endReturn();
+            b.endRoot().setConstants(false, 2, false, NIL, "randomseed");
+        }).getNode(0).wrapNoCaptures();
+    }
+
     public static Number sin(Object val) {
-        if (val instanceof Number n) {
-            return Math.sin(n.doubleValue());
-        } else {
-            throw new LuaError("bad argument #1 to 'sin' (number expected, got %s)".formatted(luaTypeOf(val)));
-        }
+        return Math.sin(extractDoubleArg(val, 1, "sin"));
     }
 
     public static double sqrt(Object x) {
-        if (!(x instanceof Number nx)) {
-            throw new LuaError("bad argument #1 to 'sqrt' (number expected, got %s)".formatted(luaTypeOf(x)));
-        }
-        return Math.sqrt(nx.doubleValue());
+        return Math.sqrt(extractDoubleArg(x, 1, "sqrt"));
     }
 
 

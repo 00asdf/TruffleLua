@@ -15,6 +15,10 @@ public class LuaError extends AbstractTruffleException {
         this.msg = msg;
     }
 
+    public static LuaError argumentError(int argNo, String funcName, String msg) {
+        throw new LuaError("bad argument #%d to '%s' (%s)".formatted(argNo, funcName, msg));
+    }
+
     @ExportMessage
     ExceptionType getExceptionType() {
         return ExceptionType.RUNTIME_ERROR;

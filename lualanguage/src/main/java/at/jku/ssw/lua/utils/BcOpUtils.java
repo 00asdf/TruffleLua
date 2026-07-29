@@ -2,12 +2,12 @@ package at.jku.ssw.lua.utils;
 
 import at.jku.ssw.lua.parsing.LuaLexer;
 import at.jku.ssw.lua.parsing.LuaParsingException;
-import at.jku.ssw.lua.types.LuaFunction;
-import at.jku.ssw.lua.types.LuaMetaObject;
-import at.jku.ssw.lua.types.LuaNil;
-import at.jku.ssw.lua.types.LuaTable;
+import at.jku.ssw.lua.types.*;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
+
+import java.util.function.DoubleSupplier;
+import java.util.function.LongSupplier;
 
 public class BcOpUtils {
     public static Object resolveMetaUnary(String opMetaName, Object obj, DynamicObjectLibrary lib) {
@@ -103,5 +103,73 @@ public class BcOpUtils {
      */
     public static Object tryCoerceKey(Object key) {
         return key instanceof Double d && d.doubleValue() == d.longValue() ? d.longValue() : key;
+    }
+
+    public static long extractIntegerArg(Object arg, int argNo, String funcName) {
+        return extractIntegerArg(arg, null, argNo, funcName);
+    }
+
+    public static long extractIntegerArg(Object arg, long defaultVal, int argNo, String funcName) {
+        return extractIntegerArg(arg, () -> defaultVal, argNo, funcName);
+    }
+
+    public static long extractIntegerArg(Object arg, LongSupplier defaultVal, int argNo, String funcName) {
+        return switch (arg) {
+            case Long l -> l;
+            case Double d -> {
+                if (d.longValue() != d.doubleValue()) {
+                    throw LuaError.argumentError(argNo, funcName, "number has no integer representation");
+                }
+                yield d.longValue();
+            }
+            case String s -> switch (tryCoerceToNumber(s)) {
+                case Long l -> l;
+                case Double d -> {
+                    if (d.longValue() != d.doubleValue()) {
+                        throw LuaError.argumentError(argNo, funcName, "number has no integer representation");
+                    }
+                    yield d.longValue();
+                }
+                case null, default ->
+                        throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+            };
+            case LuaNil ignored -> {
+                if (defaultVal == null) {
+                    throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+                }
+                yield defaultVal.getAsLong();
+            }
+            default ->
+                    throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+        };
+    }
+
+    public static double extractDoubleArg(Object arg, int argNo, String funcName) {
+        return extractDoubleArg(arg, null, argNo, funcName);
+    }
+
+    public static double extractDoubleArg(Object arg, double defaultVal, int argNo, String funcName) {
+        return extractDoubleArg(arg, () -> defaultVal, argNo, funcName);
+    }
+
+    public static double extractDoubleArg(Object arg, DoubleSupplier defaultVal, int argNo, String funcName) {
+        return switch (arg) {
+            case Long l -> l;
+            case Double d -> d;
+            case String s -> switch (tryCoerceToNumber(s)) {
+                case Long l -> l;
+                case Double d -> d;
+                case null, default ->
+                        throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+            };
+            case LuaNil ignored -> {
+                if (defaultVal == null) {
+                    throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+                }
+                yield defaultVal.getAsDouble();
+            }
+            default ->
+                    throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+        };
     }
 }

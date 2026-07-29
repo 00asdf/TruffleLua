@@ -721,6 +721,9 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
              * if toClose then
              *   getmetatable(toClose).__close(toClose [, theError])
              * end
+             * if ERROR then
+             *     rethrow the error
+             * end
              */
             BytecodeLocal bcLocal = toClose.getVariable().getDeclared();
             b.beginIfThen(); // if toClose then
@@ -748,6 +751,12 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             }
             b.endFunctionCall();
             b.endIfThen();
+            if (isError) {
+                // rethrow
+                b.beginRethrowLuaError();
+                b.emitLoadException();
+                b.endRethrowLuaError();
+            }
         }
 
         private void beginStoreLuaLocal(LocalVariableAccessor accessor) {

@@ -27,8 +27,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.coerceStringToNumber;
-import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
+import static at.jku.ssw.lua.utils.BcOpUtils.*;
 
 public class LGlobals {
 
@@ -85,6 +84,17 @@ public class LGlobals {
         }).getNode(0).wrapNoCaptures();
     }
 
+    public static Object select(Object idx, Object[] target) {
+        if ("#".equals(idx)) {
+            return (long) target.length;
+        }
+        long i = extractIntegerArg(idx, 1, "select");
+        if (i < 1 || i > target.length) {
+            return NIL;
+        }
+        return target[(int) (i - 1)];
+    }
+
     public static Object getmetatable(Object obj, DynamicObjectLibrary lib) {
         if (!(obj instanceof LuaMetaObject mobj)) {
             return NIL;
@@ -92,6 +102,54 @@ public class LGlobals {
         LuaTable mtbl = mobj.getMetatable();
         Object metameta = mtbl.readHashValue("__metatable", lib);
         return metameta == NIL ? mtbl : metameta;
+    }
+
+    public static LuaFunction ipairs_(LuaLanguage lang) {
+        var inext = LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            var nuKey = b.createLocal(); // local nuKey = lastKey + 1
+            b.beginStoreLocal(nuKey);
+            b.beginAdd();
+            b.emitLoadArgument(1);
+            b.emitLoadConstant(1L);
+            b.endAdd();
+            b.endStoreLocal();
+            var nuVal = b.createLocal(); // local nuVal = tbl[nuKey]
+            b.beginStoreLocal(nuVal);
+            b.beginIndexedAccess(true);
+            b.emitLoadArgument(0);
+            b.emitLoadLocal(nuKey);
+            b.endIndexedAccess();
+            b.endStoreLocal();
+            b.beginIfThen(); // if nuVal == nil then return nil end
+            b.beginEquals();
+            b.emitLoadLocal(nuVal);
+            b.emitLoadConstant(NIL);
+            b.endEquals();
+            b.beginReturn();
+            b.emitLoadConstant(NIL);
+            b.endReturn();
+            b.endIfThen();
+            b.beginReturn(); // return nuKey, nuVal
+            b.beginPackAsMultivalue();
+            b.emitLoadLocal(nuKey);
+            b.emitLoadLocal(nuVal);
+            b.endPackAsMultivalue();
+            b.endReturn();
+            b.endRoot().setConstants(false, 2, false, NIL, "inext");
+        }).getNode(0).wrapNoCaptures();
+
+        return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
+            b.beginRoot();
+            b.beginReturn();
+            b.beginPackAsMultivalue();
+            b.emitLoadConstant(inext);
+            b.emitLoadArgument(0);
+            b.emitLoadConstant(0L);
+            b.endPackAsMultivalue();
+            b.endReturn();
+            b.endRoot().setConstants(false, 1, false, NIL, "pairs");
+        }).getNode(0).wrapNoCaptures();
     }
 
     public static LuaTable setmetatable(Object obj, Object meta) {
@@ -144,6 +202,11 @@ public class LGlobals {
         }
     }
 
+    // ((LuaTable) elements[1]).getShape().getKeyList().stream().map(k -> "k=%s, v.key#=%s".formatted(k, ((LuaTable) ((LuaTable) elements[1]).readHashValue(k, DynamicObjectLibrary.getUncached())).readHashValue("key", DynamicObjectLibrary.getUncached()))).toList()
+    public static List<String> keyValString(LuaTable tbl) {
+        return tbl.getShape().getKeyList().stream().map(k -> "k=%s, v=%s".formatted(k, tbl.readHashValue(k, DynamicObjectLibrary.getUncached()))).toList();
+    }
+
     public static String type(Object elem) {
         return luaTypeOf(elem);
     }
@@ -177,6 +240,9 @@ public class LGlobals {
             throw new RuntimeException("unexpected type " + tbl.getShape().getClass().getName());
         }
         PropertyMap propertyMap = shape.getPropertyMap();
+        if (propertyMap.isEmpty()) {
+            return new Object[]{NIL, NIL};
+        }
         Object nextKey;
         if (objKey == NIL) {
             nextKey = DynObjReflectionHacks.getFirstKey(propertyMap);
@@ -195,8 +261,6 @@ public class LGlobals {
     }
 
     public static LuaFunction pairs_(LuaLanguage lang, LuaFunction next) {
-        // TODO do the meta thingy
-
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
