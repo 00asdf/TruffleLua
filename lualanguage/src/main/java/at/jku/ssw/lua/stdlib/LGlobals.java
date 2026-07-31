@@ -12,18 +12,12 @@ import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
-import com.oracle.truffle.object.PropertyMap;
-import com.oracle.truffle.object.ShapeBasic;
 
 import java.io.IOException;
-import java.lang.invoke.*;
-import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static at.jku.ssw.lua.types.LuaNil.NIL;
@@ -171,7 +165,7 @@ public class LGlobals {
             case Long l -> l.toString();
             case Double d -> doubleToString(d);
             case Boolean b -> b.toString();
-            case null, default -> luaTypeOf(obj) + ": 0x" + Integer.toHexString(obj.hashCode());
+            default -> luaTypeOf(obj) + ": 0x" + Integer.toHexString(obj.hashCode());
         };
     }
 
@@ -200,11 +194,6 @@ public class LGlobals {
         } else {
             System.out.println(Arrays.stream(elements).map(LGlobals::tostring).collect(Collectors.joining("\t")));
         }
-    }
-
-    // ((LuaTable) elements[1]).getShape().getKeyList().stream().map(k -> "k=%s, v.key#=%s".formatted(k, ((LuaTable) ((LuaTable) elements[1]).readHashValue(k, DynamicObjectLibrary.getUncached())).readHashValue("key", DynamicObjectLibrary.getUncached()))).toList()
-    public static List<String> keyValString(LuaTable tbl) {
-        return tbl.getShape().getKeyList().stream().map(k -> "k=%s, v=%s".formatted(k, tbl.readHashValue(k, DynamicObjectLibrary.getUncached()))).toList();
     }
 
     public static String type(Object elem) {
@@ -236,28 +225,17 @@ public class LGlobals {
         if (!(objTable instanceof LuaTable tbl)) {
             throw new LuaError("bad argument #1 to 'next' (table expected, got %s)".formatted(luaTypeOf(objTable)));
         }
-        if (!(tbl.getShape() instanceof ShapeBasic shape)) {
-            throw new RuntimeException("unexpected type " + tbl.getShape().getClass().getName());
-        }
-        PropertyMap propertyMap = shape.getPropertyMap();
-        if (propertyMap.isEmpty()) {
-            return new Object[]{NIL, NIL};
-        }
         Object nextKey;
-        if (objKey == NIL) {
-            nextKey = DynObjReflectionHacks.getFirstKey(propertyMap);
-        } else {
-            if (!propertyMap.containsKey(objKey)) {
-                // TODO look up the correct error behavior here!!!
-                throw new LuaError("bad argument #2 to 'next' (the given table does not contain the key '%s')"
-                        .formatted(tostring(objKey)));
-            }
-            nextKey = DynObjReflectionHacks.getNextProperty(propertyMap, objKey);
+        try {
+            nextKey = tbl.nextKey(objKey);
+        } catch (IllegalArgumentException e) {
+            // TODO look up the correct error behavior here!!!
+            throw new LuaError("bad argument #2 to 'next' (the given table does not contain the key '%s')"
+                    .formatted(tostring(objKey)));
         }
-        nextKey = nextKey == null ? NIL : nextKey;
-        var nextVal = nextKey != NIL && propertyMap.containsKey(nextKey)
-                ? propertyMap.get(nextKey).get(tbl, shape) : NIL;
-        return new Object[]{nextKey, nextVal};
+        return nextKey == NIL
+                ? new Object[]{NIL, NIL}
+                : new Object[]{nextKey, tbl.readHashValue(nextKey, DynamicObjectLibrary.getUncached())};
     }
 
     public static LuaFunction pairs_(LuaLanguage lang, LuaFunction next) {
@@ -266,9 +244,9 @@ public class LGlobals {
             b.beginReturn();
             b.beginBuiltinFunction(tbl -> {
                 if (tbl instanceof LuaMetaObject metaObj && metaObj.hasMetatable() &&
-                        DynamicObjectLibrary.getUncached().containsKey(metaObj.getMetatable(), "__pairs")) {
+                        metaObj.getMetatable().containsKey("__pairs", DynamicObjectLibrary.getUncached())) {
                     Object result = LuaBytecodeRootNode.FunctionCall.doGeneral(
-                            DynamicObjectLibrary.getUncached().getOrDefault(metaObj.getMetatable(), "__pairs", NIL),
+                            metaObj.getMetatable().readHashValue("__pairs", DynamicObjectLibrary.getUncached()),
                             tbl
                     );
                     if (result instanceof Object[] arr) {
@@ -410,99 +388,6 @@ public class LGlobals {
                 .wrapNoCaptures();
     }
 
-
-    private static class DynObjReflectionHacks {
-        private static Class<?> TRIE_PROPERTY_MAP_CLASS;
-
-        private static Field HEAD_FIELD;
-
-        // private static Function<Object, Object> GET_MAP_HEAD;
-        private static Function<Object, Object> GET_KEY;
-        private static BiFunction<PropertyMap, Object, Object> GET_ENTRY;
-        private static Function<Object, Object> GET_NEXT_KEY;
-
-        static {
-            try {
-                // do the reflection
-                TRIE_PROPERTY_MAP_CLASS = DynObjReflectionHacks.class.getClassLoader().loadClass("com.oracle.truffle.object.TriePropertyMap");
-                HEAD_FIELD = TRIE_PROPERTY_MAP_CLASS.getDeclaredField("head");
-                HEAD_FIELD.setAccessible(true);
-                var getEntryMethod = TRIE_PROPERTY_MAP_CLASS.getDeclaredMethod("getEntry", Object.class);
-                getEntryMethod.setAccessible(true);
-                var linkedMapEntryClass = TRIE_PROPERTY_MAP_CLASS.getDeclaredClasses()[0];
-                var getKeyMethod = linkedMapEntryClass.getDeclaredMethod("getKey");
-                getKeyMethod.setAccessible(true);
-                var getNextKeyMethod = linkedMapEntryClass.getDeclaredMethod("getNextKey");
-                getNextKeyMethod.setAccessible(true);
-
-                // cook the lambdas
-                MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(TRIE_PROPERTY_MAP_CLASS, MethodHandles.lookup());
-                // TODO lambdafy field access
-                // GET_MAP_HEAD = createGetter(lookup, lookup.unreflectGetter(HEAD_FIELD));
-                GET_ENTRY = createMethodCall(lookup, lookup.unreflect(getEntryMethod));
-                GET_KEY = createGetter(lookup, lookup.unreflect(getKeyMethod));
-                GET_NEXT_KEY = createGetter(lookup, lookup.unreflect(getNextKeyMethod));
-            } catch (ReflectiveOperationException | ArrayIndexOutOfBoundsException e) {
-                throw new RuntimeException(e);
-            }
-        }
-
-        public static Object getFirstKey(PropertyMap map) {
-            assertType(map);
-            try {
-                return GET_KEY.apply(HEAD_FIELD.get(map));
-            } catch (ReflectiveOperationException e) {
-                throw new RuntimeException(e);
-            }
-            // return GET_KEY.apply(GET_MAP_HEAD.apply(map));
-        }
-
-        public static Object getNextProperty(PropertyMap map, Object key) {
-            assert map.containsKey(key);
-            assertType(map);
-            return GET_NEXT_KEY.apply(GET_ENTRY.apply(map, key));
-        }
-
-        private static void assertType(PropertyMap map) {
-            if (!TRIE_PROPERTY_MAP_CLASS.isAssignableFrom(map.getClass())) {
-                throw new RuntimeException("unexpected map type " + map.getClass().getName());
-            }
-        }
-
-        private static <P, R> Function<P, R> createGetter(final MethodHandles.Lookup lookup, final MethodHandle getter) {
-            try {
-                final CallSite site = LambdaMetafactory.metafactory(lookup, // MethodHandles.Lookup
-                        "apply", // Name of lambda method from interface
-                        // (Function.class) in our case
-                        MethodType.methodType(Function.class), // MethodType of interface
-                        getter.type().erase(), // Signature of method Function.apply after type erasure
-                        getter, // MethodHandle
-                        getter.type()); //Actual signature of getter
-                return (Function<P, R>) site.getTarget().invokeExact();
-            } catch (final Exception e) {
-                throw new RuntimeException(e);
-            } catch (final Throwable e) {
-                throw new Error(e);
-            }
-        }
-
-        private static <P1, P2, R> BiFunction<P1, P2, R> createMethodCall(final MethodHandles.Lookup lookup, final MethodHandle method) {
-            try {
-                final CallSite site = LambdaMetafactory.metafactory(lookup, // MethodHandles.Lookup
-                        "apply", // Name of lambda method from interface
-                        // (BiFunction.class) in our case
-                        MethodType.methodType(BiFunction.class), // MethodType of interface
-                        method.type().erase(), //Signature of method Function.apply after type erasure
-                        method, // MethodHandle
-                        method.type()); //Actual signature of method
-                return (BiFunction<P1, P2, R>) site.getTarget().invokeExact();
-            } catch (final Exception e) {
-                throw new RuntimeException(e);
-            } catch (final Throwable e) {
-                throw new Error(e);
-            }
-        }
-    }
 
     public static Object __internalLoad__(Object pLang, Object chunk, Object chunkname, Object mode, Object env) {
         assert env != null;

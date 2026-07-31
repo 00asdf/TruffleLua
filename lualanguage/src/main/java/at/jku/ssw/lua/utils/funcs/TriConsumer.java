@@ -1,4 +1,4 @@
-package at.jku.ssw.lua.utils;
+package at.jku.ssw.lua.utils.funcs;
 
 @FunctionalInterface
 public interface TriConsumer<P1, P2, P3> {

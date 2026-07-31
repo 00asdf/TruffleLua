@@ -11,17 +11,17 @@ import java.util.function.LongSupplier;
 
 public class BcOpUtils {
     public static Object resolveMetaUnary(String opMetaName, Object obj, DynamicObjectLibrary lib) {
-        return obj instanceof LuaMetaObject m && m.hasMetatable() && lib.containsKey(m.getMetatable(), opMetaName)
+        return obj instanceof LuaMetaObject m && m.hasMetatable() && m.getMetatable().containsKey(opMetaName, lib)
                 ? m.getMetatable().readHashValue(opMetaName, lib) : null;
     }
 
     public static Object resolveMetaBinary(String opMetaName, Object left, Object right, DynamicObjectLibrary lib) {
         Object callable = null;
-        if (left instanceof LuaTable lm && lm.hasMetatable() && lib.containsKey(lm.getMetatable(), opMetaName)) {
+        if (left instanceof LuaTable lm && lm.hasMetatable() && lm.getMetatable().containsKey(opMetaName, lib)) {
             callable = lm.getMetatable().readHashValue(opMetaName, lib);
         } else if (hasMeta(opMetaName, left, lib)) {
             callable = ((LuaMetaObject) left).getMetatable().readHashValue(opMetaName, lib);
-        } else if (right instanceof LuaTable rm && rm.hasMetatable() && lib.containsKey(rm.getMetatable(), opMetaName)) {
+        } else if (right instanceof LuaTable rm && rm.hasMetatable() && rm.getMetatable().containsKey(opMetaName, lib)) {
             callable = rm.getMetatable().readHashValue(opMetaName, lib);
         } else if (hasMeta(opMetaName, right, lib)) {
             callable = ((LuaMetaObject) right).getMetatable().readHashValue(opMetaName, lib);
@@ -31,7 +31,7 @@ public class BcOpUtils {
 
     @CompilerDirectives.TruffleBoundary
     private static boolean hasMeta(String opMetaName, Object val, DynamicObjectLibrary lib) {
-        return val instanceof LuaMetaObject v && LuaMetaObject.hasMetatable(v) && lib.containsKey(LuaMetaObject.getMetatable(v), opMetaName);
+        return val instanceof LuaMetaObject v && LuaMetaObject.hasMetatable(v) && LuaMetaObject.getMetatable(v).containsKey(opMetaName, lib);
     }
 
     public static Object adjustToOneValue(Object multival) {

@@ -253,6 +253,7 @@ public class Main {
 
     public static String semiNiceTruffleStackFormat(Throwable error) {
         return TruffleStackTrace.getStackTrace(error).stream()
+                .filter(e -> e.getTarget().getRootNode() instanceof LuaBytecodeRootNode)
                 .map(e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + (PRINT_NODE_IN_STACKTRACE ? " := " + e : ""))
                 .collect(Collectors.joining("\n"));
     }

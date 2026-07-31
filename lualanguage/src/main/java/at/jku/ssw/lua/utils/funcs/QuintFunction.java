@@ -1,4 +1,4 @@
-package at.jku.ssw.lua.utils;
+package at.jku.ssw.lua.utils.funcs;
 
 @FunctionalInterface
 public interface QuintFunction<P1, P2, P3, P4, P5, R> {

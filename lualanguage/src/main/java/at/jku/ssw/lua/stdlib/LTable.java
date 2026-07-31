@@ -66,17 +66,17 @@ public class LTable {
                 }
                 var sb = new StringBuilder();
                 var lib = DynamicObjectLibrary.getFactory().getUncached(list);
-                if (!lib.containsKey(list, i)) {
+                if (!list.containsKey(i, lib)) {
                     return slowPath.call("", list, sep, i, j);
                 }
-                sb.append(lib.getOrDefault(list, i, NIL));
+                sb.append(list.readHashValue(i, lib));
                 while (i < j) {
                     i++;
                     sb.append(sep);
-                    if (!lib.containsKey(list, i)) {
+                    if (!list.containsKey(i, lib)) {
                         return slowPath.call("", list, sep, i, j);
                     }
-                    var nextElem = lib.getOrDefault(list, i, NIL);
+                    var nextElem = list.readHashValue(i, lib);
                     switch (nextElem) {
                         case String s -> sb.append(s);
                         case Long l -> sb.append(l.longValue());

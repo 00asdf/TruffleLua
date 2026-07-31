@@ -2,7 +2,11 @@ package at.jku.ssw.lua;
 
 import at.jku.ssw.lua.stdlib.LGlobals;
 import at.jku.ssw.lua.types.*;
-import at.jku.ssw.lua.utils.*;
+import at.jku.ssw.lua.utils.BcOpUtils;
+import at.jku.ssw.lua.utils.funcs.QuadFunction;
+import at.jku.ssw.lua.utils.funcs.QuintFunction;
+import at.jku.ssw.lua.utils.funcs.TriConsumer;
+import at.jku.ssw.lua.utils.funcs.TriFunction;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -156,8 +160,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             while (true) {
                 if (curObj instanceof LuaMetaObject meta) {
                     LuaTable mtbl = meta.getMetatable();
-                    if (lib.containsKey(mtbl, "__call")) {
-                        curObj = lib.getOrDefault(mtbl, "__call", NIL);
+                    if (mtbl.containsKey("__call", lib)) {
+                        curObj = mtbl.readHashValue("__call", lib);
                         if (curObj instanceof LuaFunction function) {
                             // DO THE CALL
                             return doIndirect(errorPos, function, arguments);
@@ -188,14 +192,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         public static boolean isMetaCall(LuaMetaObject metaObject, DynamicObjectLibrary lib) {
-            if (!metaObject.hasMetatable() || !lib.containsKey(metaObject.getMetatable(), "__call")) {
+            if (!metaObject.hasMetatable() || !metaObject.getMetatable().containsKey("__call", lib)) {
                 return false;
             }
             Object cur = metaObject.getMetatable().readHashValue("__call", lib);
             while (!(cur instanceof LuaFunction) &&
                     cur instanceof LuaMetaObject lm &&
                     lm.hasMetatable() &&
-                    lib.containsKey(lm.getMetatable(), "__call")) {
+                    lm.getMetatable().containsKey("__call", lib)) {
                 cur = lm.getMetatable().readHashValue("__call", lib);
             }
             return cur != NIL;
@@ -507,7 +511,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         public static LuaMetaObject doCheck(LuaMetaObject metaObject, @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             LuaTable mtbl = metaObject.getMetatable();
-            if (mtbl != null && lib.containsKey(mtbl, "__close")) {
+            if (mtbl != null && mtbl.containsKey("__close", lib)) {
                 return metaObject;
             }
             throw new LuaError("trying to assign non-closable object '%s' to a closable local"
@@ -540,12 +544,12 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
          */
         private static Object resolveWithLimitedMeta(Object indexable, Object key, DynamicObjectLibrary lib) {
             if (indexable instanceof LuaTable tbl) {
-                while (!lib.containsKey(tbl, key) &&
+                while (!tbl.containsKey(key, lib) &&
                         tbl.hasMetatable() &&
-                        lib.getOrDefault(tbl.getMetatable(), "__index", NIL) instanceof LuaTable mmtbl) {
+                        tbl.getMetatable().readHashValue("__index", lib) instanceof LuaTable mmtbl) {
                     tbl = mmtbl;
                 }
-                return lib.getOrDefault(tbl, key, NIL);
+                return tbl.readHashValue(key, lib);
             } else {
                 return NIL;
             }
@@ -1322,7 +1326,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         public static boolean noMeta(LuaTable tbl, DynamicObjectLibrary lib) {
-            return !tbl.hasMetatable() || !lib.containsKey(tbl, "__len");
+            return !tbl.hasMetatable() || !tbl.containsKey("__len", lib);
         }
 
         public static Object doWithDispatch(Object elem) {
@@ -1368,7 +1372,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         public static Object doTable(String errorMsg, LuaTable tbl, Object key,
                                      @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
-            return lib.getOrDefault(tbl, tryCoerceKey(key), NIL);
+            return tbl.readHashValue(tryCoerceKey(key), lib);
         }
 
         @Fallback
@@ -1419,11 +1423,11 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         public static boolean isNoOverload(LuaTable tbl, Object key, DynamicObjectLibrary lib) {
-            if (!tbl.hasMetatable() || key != NIL && lib.containsKey(tbl, key)) {
+            if (!tbl.hasMetatable() || key != NIL && tbl.containsKey(key, lib)) {
                 return true;
             }
             LuaTable mtbl = tbl.getMetatable();
-            if (!lib.containsKey(mtbl, "__newindex")) {
+            if (!mtbl.containsKey("__newindex", lib)) {
                 return true;
             }
             return false;
@@ -1434,7 +1438,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return false;
             }
             LuaTable mtbl = indexable.getMetatable();
-            Object metaObject = lib.getOrDefault(mtbl, "__newindex", NIL);
+            Object metaObject = mtbl.readHashValue("__newindex", lib);
             if (metaObject instanceof LuaTable innerTable) {
                 // this access may again have meta semantics
                 if (isNoOverload(innerTable, key, lib)) {
@@ -1458,7 +1462,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return false;
             }
             LuaTable mtbl = indexable.getMetatable();
-            Object metaObject = lib.getOrDefault(mtbl, "__newindex", NIL);
+            Object metaObject = mtbl.readHashValue("__newindex", lib);
             if (metaObject instanceof LuaTable innerTable) {
                 // maybe this is a lookup that is itself a metacall
                 if (isNoOverload(innerTable, key, lib)) {
@@ -1480,17 +1484,22 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
         public static LuaTable resolveTable(LuaMetaObject indexable, Object key, DynamicObjectLibrary lib) {
             // this method assumes that this is a deferred set into another table
-            Object metaObject = lib.getOrDefault(indexable.getMetatable(), "__newindex", NIL);
+            Object metaObject = indexable.getMetatable().readHashValue("__newindex", lib);
             while (!(metaObject instanceof LuaTable tbl && isNoOverload(tbl, key, lib))) {
-                metaObject = lib.getOrDefault(((LuaMetaObject) metaObject).getMetatable(), "__newindex", NIL);
+                metaObject = (metaObject instanceof LuaTable t ? t.getMetatable() : slowResolve(metaObject)).readHashValue("__newindex", lib);
             }
             return (LuaTable) metaObject;
+        }
+
+        @CompilerDirectives.TruffleBoundary
+        private static LuaTable slowResolve(Object metaObject) {
+            return LuaMetaObject.getMetatable((LuaMetaObject) metaObject);
         }
 
         public static LuaFunction resolveCall(LuaMetaObject indexable, Object key, DynamicObjectLibrary lib) {
             // this method assumes that this is a call to some end
             Object prev = indexable;
-            Object metaObject = lib.getOrDefault(indexable.getMetatable(), "__newindex", NIL);
+            Object metaObject = indexable.getMetatable().readHashValue("__newindex", lib);
             while (true) {
                 if (metaObject == NIL) {
                     throw new LuaError("trying to call a " + luaTypeOf(prev) + " value");
@@ -1498,7 +1507,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                     return function;
                 }
                 prev = metaObject;
-                metaObject = lib.getOrDefault(((LuaMetaObject) metaObject).getMetatable(), "__newindex", NIL);
+                metaObject = ((LuaMetaObject) metaObject).getMetatable().readHashValue("__newindex", lib);
             }
         }
 
@@ -1518,7 +1527,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         })
         public static Object doDefault(boolean errorOnTypeFail, LuaTable table, Object key,
                                        @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
-            return lib.getOrDefault(table, tryCoerceKey(key), NIL);
+            return table.readHashValue(tryCoerceKey(key), lib);
         }
 
         @Specialization(guards = {
@@ -1531,7 +1540,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         public static Object doTableOverloadCached(boolean errorOnTypeFail, LuaMetaObject indexable, Object key,
                                                    @CachedLibrary(limit = "1") DynamicObjectLibrary lib,
                                                    @Cached("resolveTable(indexable, key, lib)") LuaTable proto) {
-            return lib.getOrDefault(proto, tryCoerceKey(key), NIL);
+            return proto.readHashValue(tryCoerceKey(key), lib);
         }
 
         @Specialization(guards = {
@@ -1543,7 +1552,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         public static Object doTableOverload(boolean errorOnTypeFail, LuaMetaObject indexable, Object key,
                                              @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             LuaTable tbl = resolveTable(indexable, key, lib);
-            return lib.getOrDefault(tbl, tryCoerceKey(key), NIL);
+            return tbl.readHashValue(tryCoerceKey(key), lib);
         }
 
         @Specialization(guards = {
@@ -1586,11 +1595,11 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         public static boolean isNoOverload(LuaMetaObject metaObj, Object key, DynamicObjectLibrary lib) {
-            if (metaObj instanceof LuaTable tbl && (!tbl.hasMetatable() || key != NIL && !isNaN(key) && lib.containsKey(tbl, key))) {
+            if (metaObj instanceof LuaTable tbl && (!tbl.hasMetatable() || key != NIL && !isNaN(key) && tbl.containsKey(key, lib))) {
                 return true;
             }
             LuaTable mtbl = metaObj.getMetatable();
-            if (!lib.containsKey(mtbl, "__index")) {
+            if (!mtbl.containsKey("__index", lib)) {
                 return true;
             }
             return false;
@@ -1601,7 +1610,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return false;
             }
             LuaTable mtbl = indexable.getMetatable();
-            Object metaObject = lib.getOrDefault(mtbl, "__index", NIL);
+            Object metaObject = mtbl.readHashValue("__index", lib);
             if (metaObject instanceof LuaTable innerTable) {
                 // this access may again have meta semantics
                 if (isNoOverload(innerTable, key, lib)) {
@@ -1625,7 +1634,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return false;
             }
             LuaTable mtbl = indexable.getMetatable();
-            Object metaObject = lib.getOrDefault(mtbl, "__index", NIL);
+            Object metaObject = mtbl.readHashValue("__index", lib);
             if (metaObject instanceof LuaTable innerTable) {
                 // maybe this is a lookup that is itself a metacall
                 if (isNoOverload(innerTable, key, lib)) {
@@ -1647,10 +1656,9 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
         public static LuaTable resolveTable(LuaMetaObject indexable, Object key, DynamicObjectLibrary lib) {
             // this method assumes that this is a deferred set into another table
-            Object metaObject = lib.getOrDefault(indexable.getMetatable(), "__index", NIL);
+            Object metaObject = indexable.getMetatable().readHashValue("__index", lib);
             while (!(metaObject instanceof LuaTable tbl && isNoOverload(tbl, key, lib))) {
-                metaObject = lib.getOrDefault(
-                        metaObject instanceof LuaTable t ? t.getMetatable() : slowResolve(metaObject), "__index", NIL);
+                metaObject = (metaObject instanceof LuaTable t ? t.getMetatable() : slowResolve(metaObject)).readHashValue("__index", lib);
             }
             return metaObject instanceof LuaTable t ? t : null;
         }
@@ -1663,7 +1671,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         public static LuaFunction resolveCall(LuaMetaObject indexable, Object key, DynamicObjectLibrary lib) {
             // this method assumes that this is a call to some end
             Object prev = indexable;
-            Object metaObject = lib.getOrDefault(indexable.getMetatable(), "__index", NIL);
+            Object metaObject = indexable.getMetatable().readHashValue("__index", lib);
             while (true) {
                 if (metaObject == NIL) {
                     throw new LuaError("trying to call a " + luaTypeOf(prev) + " value");
@@ -1671,7 +1679,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                     return function;
                 }
                 prev = metaObject;
-                metaObject = lib.getOrDefault(((LuaMetaObject) metaObject).getMetatable(), "__index", NIL);
+                metaObject = ((LuaMetaObject) metaObject).getMetatable().readHashValue("__index", lib);
             }
         }
     }
