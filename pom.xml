@@ -11,6 +11,7 @@
     <modules>
         <module>lualanguage</module>
         <module>lualauncher</module>
+        <module>standalone</module>
     </modules>
 
     <properties>
@@ -19,5 +20,7 @@
         <graalvm.version>24.2.0</graalvm.version>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
+        <myLangLevel>21</myLangLevel>
+        <launcherClass>at.jku.ssw.lua.lualauncher/at.jku.ssw.lua.launcher.Main</launcherClass>
     </properties>
 </project>

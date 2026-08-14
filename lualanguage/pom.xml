@@ -11,14 +11,6 @@
 
     <artifactId>lualanguage</artifactId>
 
-    <properties>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <m2e.apt.activation>jdt_apt</m2e.apt.activation>
-        <graalvm.version>24.2.0</graalvm.version>
-        <maven.compiler.source>21</maven.compiler.source>
-        <maven.compiler.target>21</maven.compiler.target>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>org.graalvm.polyglot</groupId>
@@ -35,12 +27,6 @@
             <artifactId>truffle-runtime</artifactId>
             <version>${graalvm.version}</version>
             <scope>runtime</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.graalvm.truffle</groupId>
-            <artifactId>truffle-tck</artifactId>
-            <version>${graalvm.version}</version>
-            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -66,8 +52,8 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.11.0</version>
                 <configuration>
-                    <source>21</source>
-                    <target>21</target>
+                    <source>${myLangLevel}</source>
+                    <target>${myLangLevel}</target>
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.graalvm.truffle</groupId>
@@ -75,6 +61,19 @@
                             <version>${graalvm.version}</version>
                         </path>
                     </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.11.0</version>
+                <configuration>
+                    <compilerArgs>
+                        <arg>--add-exports</arg>
+                        <arg>org.graalvm.truffle/com.oracle.truffle.object=at.jku.ssw.lua.lualanguage</arg>
+                    </compilerArgs>
+                    <source>${myLangLevel}</source>
+                    <target>${myLangLevel}</target>
                 </configuration>
             </plugin>
         </plugins>

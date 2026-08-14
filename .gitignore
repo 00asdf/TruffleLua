@@ -41,3 +41,4 @@ build/
 awfy/
 /out/
 /SpLuabench.lua
+/fixcommitemail.sh
