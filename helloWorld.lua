@@ -1,2 +1,5 @@
 print("Hello World! :D")
---return 0
+
+for k, v in pairs({table = "contents", another = "entry"}) do
+    print(k, v)
+end

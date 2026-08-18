@@ -1,6 +1,7 @@
 package at.jku.ssw.lua.types;
 
 import at.jku.ssw.lua.utils.DynObjReflectionHacks;
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
@@ -15,6 +16,7 @@ import java.util.Arrays;
 import java.util.TreeSet;
 
 import static at.jku.ssw.lua.types.LuaNil.NIL;
+import static at.jku.ssw.lua.utils.BcOpUtils.lError;
 
 @ExportLibrary(InteropLibrary.class)
 public final class LuaTable extends LuaObject {
@@ -51,11 +53,11 @@ public final class LuaTable extends LuaObject {
     public Object readHashValue(Object key, @CachedLibrary("this") DynamicObjectLibrary objectLibrary) {
         Object coercedKey = key;
         if (key == NIL) {
-            throw new LuaError("table index is nil");
+            throw lError("table index is nil");
         }
         if (key instanceof Double d) {
             if (d.isNaN()) {
-                throw new LuaError("table index is NaN");
+                throw lError("table index is NaN");
             }
             if (d.doubleValue() == d.longValue()) {
                 coercedKey = d.longValue();
@@ -74,11 +76,11 @@ public final class LuaTable extends LuaObject {
     public void writeHashEntry(Object key, Object value, @CachedLibrary("this") DynamicObjectLibrary objectLibrary) {
         Object coercedKey = key;
         if (key == NIL) {
-            throw new LuaError("table index is nil");
+            throw lError("table index is nil");
         }
         if (key instanceof Double d) {
             if (d.isNaN()) {
-                throw new LuaError("table index is NaN");
+                throw lError("table index is NaN");
             }
             if (d.doubleValue() == d.longValue()) {
                 coercedKey = d.longValue();
@@ -98,7 +100,7 @@ public final class LuaTable extends LuaObject {
 
     @ExportMessage
     boolean hasHashEntries(@CachedLibrary("this") DynamicObjectLibrary objectLibrary) {
-        return !sequenceKeys.isEmpty() || objectLibrary.getKeyArray(this).length > 0;
+        return !emptySequence() || objectLibrary.getKeyArray(this).length > 0;
     }
 
     @ExportMessage
@@ -118,13 +120,7 @@ public final class LuaTable extends LuaObject {
 
     @ExportMessage
     long getHashSize(@CachedLibrary("this") DynamicObjectLibrary objectLibrary) {
-        long seqSize = 0;
-        for (var blk : sequenceKeys) {
-            if (blk.inSequence) {
-                seqSize += (blk.end + 1) - blk.start;
-            }
-        }
-        return seqSize + objectLibrary.getKeyArray(this).length;
+        return inSeqSize() + objectLibrary.getKeyArray(this).length;
     }
 
     @ExportMessage
@@ -134,13 +130,14 @@ public final class LuaTable extends LuaObject {
 
     public boolean containsKey(Object key, DynamicObjectLibrary objectLibrary) {
         if (key instanceof Long l && l > 0 && l <= Integer.MAX_VALUE) {
-            KeyBlock currentBlock = sequenceKeys.floor(new KeyBlock(l));
+            KeyBlock currentBlock = floorBlock(new KeyBlock(l));
             return currentBlock != null && currentBlock.end >= l;
         } else {
             return objectLibrary.containsKey(this, key);
         }
     }
 
+    @CompilerDirectives.TruffleBoundary
     public Object nextKey(Object key) {
         if (!(getShape() instanceof ShapeBasic shape)) {
             throw new RuntimeException("unexpected type " + getShape().getClass().getName());
@@ -196,7 +193,7 @@ public final class LuaTable extends LuaObject {
     }
 
     public long luaLength() {
-        return sequenceKeys.isEmpty() ? 0L : sequenceKeys.last().end;
+        return emptySequence() ? 0L : lastBlock().end;
     }
 
     // =================================================================================================================
@@ -205,7 +202,7 @@ public final class LuaTable extends LuaObject {
 
     private Object readLongKey(DynamicObjectLibrary objectLibrary, long key) {
         if (key > 0 && key <= Integer.MAX_VALUE) {
-            KeyBlock currentBlock = sequenceKeys.floor(new KeyBlock(key));
+            KeyBlock currentBlock = floorBlock(new KeyBlock(key));
             if (currentBlock != null && currentBlock.end >= key) {
                 // this key exists in the given block
                 if (currentBlock.inSequence) {
@@ -247,6 +244,7 @@ public final class LuaTable extends LuaObject {
         }
     }
 
+    @CompilerDirectives.TruffleBoundary
     private boolean notifyInsert(DynamicObjectLibrary objectLibrary, long key) {
         integerKeyCnt++;
         boolean bigEnough = integerKeyCnt > SMALL_HASH_LIMIT;
@@ -370,6 +368,7 @@ public final class LuaTable extends LuaObject {
         }
     }
 
+    @CompilerDirectives.TruffleBoundary
     private boolean notifyRemove(long key) {
         integerKeyCnt--;
         var nuBlock = new KeyBlock(key);
@@ -427,6 +426,32 @@ public final class LuaTable extends LuaObject {
         }
         sb.append("\n}");
         return sb.toString();
+    }
+
+    @CompilerDirectives.TruffleBoundary
+    private long inSeqSize() {
+        long seqSize = 0;
+        for (var blk : sequenceKeys) {
+            if (blk.inSequence) {
+                seqSize += (blk.end + 1) - blk.start;
+            }
+        }
+        return seqSize;
+    }
+
+    @CompilerDirectives.TruffleBoundary
+    private boolean emptySequence() {
+        return sequenceKeys.isEmpty();
+    }
+
+    @CompilerDirectives.TruffleBoundary
+    private KeyBlock lastBlock() {
+        return sequenceKeys.last();
+    }
+
+    @CompilerDirectives.TruffleBoundary
+    private KeyBlock floorBlock(KeyBlock b) {
+        return sequenceKeys.floor(b);
     }
 
     private static final class KeyBlock implements Comparable<KeyBlock> {

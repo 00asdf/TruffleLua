@@ -4,6 +4,7 @@ import at.jku.ssw.lua.ast.LuaBytecodeParser;
 import at.jku.ssw.lua.types.LuaObjectArrayWrapper;
 import at.jku.ssw.lua.types.LuaTable;
 import com.oracle.truffle.api.CallTarget;
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.bytecode.BytecodeRootNodes;
@@ -14,7 +15,7 @@ import org.graalvm.polyglot.Value;
 
 import java.io.IOException;
 
-@TruffleLanguage.Registration(id = LuaLanguage.ID)
+@TruffleLanguage.Registration(id = LuaLanguage.ID, name = "Lua")
 public class LuaLanguage extends TruffleLanguage<LuaLanguage> {
 
     public static final String ID = "lua";
@@ -37,6 +38,7 @@ public class LuaLanguage extends TruffleLanguage<LuaLanguage> {
         return this;
     }
 
+    @CompilerDirectives.TruffleBoundary
     public LuaTable createTable() {
         return new LuaTable(initialTableShape);
     }

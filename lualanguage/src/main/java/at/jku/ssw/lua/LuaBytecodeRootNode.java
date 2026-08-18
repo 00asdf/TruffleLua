@@ -169,16 +169,21 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         continue;
                     }
                 }
-                throw new LuaError("trying to call a %s value".formatted(luaTypeOf(curObj)));
+                throw lError("trying to call a %s value", luaTypeOf(curObj));
             }
         }
 
         @Specialization
         public static Object doError(String errorPos, Object callable, @Variadic Object[] arguments) {
+            throw makeTypeError(errorPos, callable);
+        }
+
+        @CompilerDirectives.TruffleBoundary
+        private static LuaError makeTypeError(String errorPos, Object callable) {
             String msg = LuaLanguage.PRINT_CALL_ERROR_LOCATION
                     ? "attempt to call a '" + luaTypeOf(callable) + "' value at " + errorPos
                     : "attempt to call a '" + luaTypeOf(callable) + "' value";
-            throw new LuaError(msg);
+            return new LuaError(msg);
         }
 
         public static Object doGeneral(Object callable, Object... arguments) {
@@ -368,13 +373,18 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @Operation
     public static final class TryRuntimeExtractSingleFromMultiValue {
         @Specialization
-        public static Object doAdjust(Object[] values, Number idx) {
-            return values.length > idx.intValue() ? values[idx.intValue()] : NIL;
+        public static Object doAdjust(Object[] values, long idx) {
+            return values.length > idx ? values[(int) idx] : NIL;
+        }
+
+        @Specialization
+        public static Object doAdjust(Object[] values, double idx) {
+            return values.length > (long) idx ? values[(int) idx] : NIL;
         }
 
         @Specialization
         public static Object doError(Object[] values, Object idx) {
-            throw new LuaError("cannot select value with index of type '%s'".formatted(luaTypeOf(idx)));
+            throw lError("cannot select value with index of type '%s'", luaTypeOf(idx));
         }
     }
 
@@ -433,14 +443,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         public static Number doString(String errorMsg, String value) {
             Number num = coerceStringToNumber(value);
             if (num == null) {
-                throw new LuaError(errorMsg.formatted(luaTypeOf(value)));
+                throw lError(errorMsg, luaTypeOf(value));
             }
             return num;
         }
 
         @Specialization
         public static Number doError(String errorMsg, Object value) {
-            throw new LuaError(errorMsg.formatted(luaTypeOf(value)));
+            throw lError(errorMsg, luaTypeOf(value));
         }
     }
 
@@ -448,7 +458,12 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class ThrowLuaError {
         @Specialization
         public static void throwError(Object msg) {
-            throw new LuaError(msg);
+            throw createError(msg);
+        }
+
+        @CompilerDirectives.TruffleBoundary
+        private static LuaError createError(Object msg) {
+            return new LuaError(msg);
         }
     }
 
@@ -514,8 +529,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (mtbl != null && mtbl.containsKey("__close", lib)) {
                 return metaObject;
             }
-            throw new LuaError("trying to assign non-closable object '%s' to a closable local"
-                    .formatted(LGlobals.tostring(metaObject)));
+            throw lError("trying to assign non-closable object '%s' to a closable local", LGlobals.tostring(metaObject));
         }
     }
 
@@ -590,21 +604,25 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @Operation
     public static final class Concat {
         @Specialization
+        @CompilerDirectives.TruffleBoundary
         public static String doStrings(String left, String right) {
             return left + right;
         }
 
         @Specialization
+        @CompilerDirectives.TruffleBoundary
         public static String doNumString(Number left, String right) {
             return left + right;
         }
 
         @Specialization
+        @CompilerDirectives.TruffleBoundary
         public static String doStringsNum(String left, Number right) {
             return left + right;
         }
 
         @Specialization
+        @CompilerDirectives.TruffleBoundary
         public static String doNums(Number left, Number right) {
             return String.valueOf(left) + right;
         }
@@ -615,8 +633,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to concatenate a %s value".formatted(
-                        luaTypeOf(left instanceof String || left instanceof Number ? right : left)));
+                throw lError("attempt to concatenate a %s value", luaTypeOf(left instanceof String || left instanceof Number ? right : left));
             }
         }
     }
@@ -654,7 +671,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return isTruthy(adjustToOneValue(FunctionCall.doGeneral(callable, left, right)));
             } else {
-                throw new LuaError("attempt to compare %s with %s".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to compare %s with %s", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -692,7 +709,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return isTruthy(adjustToOneValue(FunctionCall.doGeneral(callable, left, right)));
             } else {
-                throw new LuaError("attempt to compare %s with %s".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to compare %s with %s", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -743,9 +760,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             return left | right;
         }
 
+        @Specialization(guards = "isIntCoercible(right)")
+        public static long doLD(long left, double right) {
+            return doLongs(left, (long) right);
+        }
+
+        @Specialization(guards = "isIntCoercible(left)")
+        public static long doDL(double left, long right) {
+            return doLongs((long) left, right);
+        }
+
         @Specialization(guards = {"isIntCoercible(left)", "isIntCoercible(right)"})
-        public static long doNumbers(Number left, Number right) {
-            return doLongs(left.longValue(), right.longValue());
+        public static long doDoubles(double left, double right) {
+            return doLongs((long) left, (long) right);
         }
 
         @Fallback
@@ -754,8 +781,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
+                throw lError("attempt to perform bitwise operation on a %s value",
+                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -768,9 +795,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             return left ^ right;
         }
 
+        @Specialization(guards = "isIntCoercible(right)")
+        public static long doLD(long left, double right) {
+            return doLongs(left, (long) right);
+        }
+
+        @Specialization(guards = "isIntCoercible(left)")
+        public static long doDL(double left, long right) {
+            return doLongs((long) left, right);
+        }
+
         @Specialization(guards = {"isIntCoercible(left)", "isIntCoercible(right)"})
-        public static long doNumbers(Number left, Number right) {
-            return doLongs(left.longValue(), right.longValue());
+        public static long doDoubles(double left, double right) {
+            return doLongs((long) left, (long) right);
         }
 
         @Fallback
@@ -779,8 +816,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
+                throw lError("attempt to perform bitwise operation on a %s value",
+                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -793,9 +830,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             return left & right;
         }
 
+        @Specialization(guards = "isIntCoercible(right)")
+        public static long doLD(long left, double right) {
+            return doLongs(left, (long) right);
+        }
+
+        @Specialization(guards = "isIntCoercible(left)")
+        public static long doDL(double left, long right) {
+            return doLongs((long) left, right);
+        }
+
         @Specialization(guards = {"isIntCoercible(left)", "isIntCoercible(right)"})
-        public static long doNumbers(Number left, Number right) {
-            return doLongs(left.longValue(), right.longValue());
+        public static long doDoubles(double left, double right) {
+            return doLongs((long) left, (long) right);
         }
 
         @Fallback
@@ -804,8 +851,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
+                throw lError("attempt to perform bitwise operation on a %s value",
+                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -818,9 +865,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             return left << right;
         }
 
+        @Specialization(guards = "isIntCoercible(right)")
+        public static long doLD(long left, double right) {
+            return doLongs(left, (long) right);
+        }
+
+        @Specialization(guards = "isIntCoercible(left)")
+        public static long doDL(double left, long right) {
+            return doLongs((long) left, right);
+        }
+
         @Specialization(guards = {"isIntCoercible(left)", "isIntCoercible(right)"})
-        public static long doNumbers(Number left, Number right) {
-            return doLongs(left.longValue(), right.longValue());
+        public static long doDoubles(double left, double right) {
+            return doLongs((long) left, (long) right);
         }
 
         @Fallback
@@ -829,8 +886,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
+                throw lError("attempt to perform bitwise operation on a %s value",
+                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -843,9 +900,19 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             return left >>> right;
         }
 
+        @Specialization(guards = "isIntCoercible(right)")
+        public static long doLD(long left, double right) {
+            return doLongs(left, (long) right);
+        }
+
+        @Specialization(guards = "isIntCoercible(left)")
+        public static long doDL(double left, long right) {
+            return doLongs((long) left, right);
+        }
+
         @Specialization(guards = {"isIntCoercible(left)", "isIntCoercible(right)"})
-        public static long doNumbers(Number left, Number right) {
-            return doLongs(left.longValue(), right.longValue());
+        public static long doDoubles(double left, double right) {
+            return doLongs((long) left, (long) right);
         }
 
         @Fallback
@@ -854,8 +921,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                        luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
+                throw lError("attempt to perform bitwise operation on a %s value",
+                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -893,15 +960,21 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         if (numL instanceof Long ll) {
                             if (numR instanceof Long lr) {
                                 doLongs(ll, lr);
+                            } else if (numR instanceof Double dr) {
+                                doLD(ll, dr.doubleValue());
                             } else {
-                                doLD(ll, numR.doubleValue());
+                                throw new IllegalStateException("should not reach");
+                            }
+                        } else if (numL instanceof Double dl) {
+                            if (numR instanceof Long lr) {
+                                doDL(dl.doubleValue(), lr);
+                            } else if (numR instanceof Double dr) {
+                                doDoubles(dl.doubleValue(), dr.doubleValue());
+                            } else {
+                                throw new IllegalStateException("should not reach");
                             }
                         } else {
-                            if (numR instanceof Long lr) {
-                                doDL(numL.doubleValue(), lr);
-                            } else {
-                                doDoubles(numL.doubleValue(), numR.doubleValue());
-                            }
+                            throw new IllegalStateException("should not reach");
                         }
                     }
                 }
@@ -911,7 +984,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to add a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to add a '%s' with a '%s'", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -949,15 +1022,21 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         if (numL instanceof Long ll) {
                             if (numR instanceof Long lr) {
                                 doLongs(ll, lr);
+                            } else if (numR instanceof Double dr) {
+                                doLD(ll, dr.doubleValue());
                             } else {
-                                doLD(ll, numR.doubleValue());
+                                throw new IllegalStateException("should not reach");
+                            }
+                        } else if (numL instanceof Double dl) {
+                            if (numR instanceof Long lr) {
+                                doDL(dl.doubleValue(), lr);
+                            } else if (numR instanceof Double dr) {
+                                doDoubles(dl.doubleValue(), dr.doubleValue());
+                            } else {
+                                throw new IllegalStateException("should not reach");
                             }
                         } else {
-                            if (numR instanceof Long lr) {
-                                doDL(numL.doubleValue(), lr);
-                            } else {
-                                doDoubles(numL.doubleValue(), numR.doubleValue());
-                            }
+                            throw new IllegalStateException("should not reach");
                         }
                     }
                 }
@@ -967,7 +1046,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to sub a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to sub a '%s' with a '%s'", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -1005,15 +1084,21 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         if (numL instanceof Long ll) {
                             if (numR instanceof Long lr) {
                                 doLongs(ll, lr);
+                            } else if (numR instanceof Double dr) {
+                                doLD(ll, dr.doubleValue());
                             } else {
-                                doLD(ll, numR.doubleValue());
+                                throw new IllegalStateException("should not reach");
+                            }
+                        } else if (numL instanceof Double dl) {
+                            if (numR instanceof Long lr) {
+                                doDL(dl.doubleValue(), lr);
+                            } else if (numR instanceof Double dr) {
+                                doDoubles(dl.doubleValue(), dr.doubleValue());
+                            } else {
+                                throw new IllegalStateException("should not reach");
                             }
                         } else {
-                            if (numR instanceof Long lr) {
-                                doDL(numL.doubleValue(), lr);
-                            } else {
-                                doDoubles(numL.doubleValue(), numR.doubleValue());
-                            }
+                            throw new IllegalStateException("should not reach");
                         }
                     }
                 }
@@ -1023,7 +1108,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to mul a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to mul a '%s' with a '%s'", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -1061,15 +1146,21 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         if (numL instanceof Long ll) {
                             if (numR instanceof Long lr) {
                                 doLongs(ll, lr);
+                            } else if (numR instanceof Double dr) {
+                                doLD(ll, dr.doubleValue());
                             } else {
-                                doLD(ll, numR.doubleValue());
+                                throw new IllegalStateException("should not reach");
+                            }
+                        } else if (numL instanceof Double dl) {
+                            if (numR instanceof Long lr) {
+                                doDL(dl.doubleValue(), lr);
+                            } else if (numR instanceof Double dr) {
+                                doDoubles(dl.doubleValue(), dr.doubleValue());
+                            } else {
+                                throw new IllegalStateException("should not reach");
                             }
                         } else {
-                            if (numR instanceof Long lr) {
-                                doDL(numL.doubleValue(), lr);
-                            } else {
-                                doDoubles(numL.doubleValue(), numR.doubleValue());
-                            }
+                            throw new IllegalStateException("should not reach");
                         }
                     }
                 }
@@ -1079,7 +1170,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to div a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to div a '%s' with a '%s'", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -1117,15 +1208,21 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         if (numL instanceof Long ll) {
                             if (numR instanceof Long lr) {
                                 doLongs(ll, lr);
+                            } else if (numR instanceof Double dr) {
+                                doLD(ll, dr.doubleValue());
                             } else {
-                                doLD(ll, numR.doubleValue());
+                                throw new IllegalStateException("should not reach");
+                            }
+                        } else if (numL instanceof Double dl) {
+                            if (numR instanceof Long lr) {
+                                doDL(dl.doubleValue(), lr);
+                            } else if (numR instanceof Double dr) {
+                                doDoubles(dl.doubleValue(), dr.doubleValue());
+                            } else {
+                                throw new IllegalStateException("should not reach");
                             }
                         } else {
-                            if (numR instanceof Long lr) {
-                                doDL(numL.doubleValue(), lr);
-                            } else {
-                                doDoubles(numL.doubleValue(), numR.doubleValue());
-                            }
+                            throw new IllegalStateException("should not reach");
                         }
                     }
                 }
@@ -1135,7 +1232,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to idiv a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to idiv a '%s' with a '%s'", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -1173,15 +1270,21 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         if (numL instanceof Long ll) {
                             if (numR instanceof Long lr) {
                                 doLongs(ll, lr);
+                            } else if (numR instanceof Double dr) {
+                                doLD(ll, dr.doubleValue());
                             } else {
-                                doLD(ll, numR.doubleValue());
+                                throw new IllegalStateException("should not reach");
+                            }
+                        } else if (numL instanceof Double dl) {
+                            if (numR instanceof Long lr) {
+                                doDL(dl.doubleValue(), lr);
+                            } else if (numR instanceof Double dr) {
+                                doDoubles(dl.doubleValue(), dr.doubleValue());
+                            } else {
+                                throw new IllegalStateException("should not reach");
                             }
                         } else {
-                            if (numR instanceof Long lr) {
-                                doDL(numL.doubleValue(), lr);
-                            } else {
-                                doDoubles(numL.doubleValue(), numR.doubleValue());
-                            }
+                            throw new IllegalStateException("should not reach");
                         }
                     }
                 }
@@ -1191,7 +1294,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to mod a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to mod a '%s' with a '%s'", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -1229,15 +1332,21 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                         if (numL instanceof Long ll) {
                             if (numR instanceof Long lr) {
                                 doLongs(ll, lr);
+                            } else if (numR instanceof Double dr) {
+                                doLD(ll, dr.doubleValue());
                             } else {
-                                doLD(ll, numR.doubleValue());
+                                throw new IllegalStateException("should not reach");
+                            }
+                        } else if (numL instanceof Double dl) {
+                            if (numR instanceof Long lr) {
+                                doDL(dl.doubleValue(), lr);
+                            } else if (numR instanceof Double dr) {
+                                doDoubles(dl.doubleValue(), dr.doubleValue());
+                            } else {
+                                throw new IllegalStateException("should not reach");
                             }
                         } else {
-                            if (numR instanceof Long lr) {
-                                doDL(numL.doubleValue(), lr);
-                            } else {
-                                doDoubles(numL.doubleValue(), numR.doubleValue());
-                            }
+                            throw new IllegalStateException("should not reach");
                         }
                     }
                 }
@@ -1247,7 +1356,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
-                throw new LuaError("attempt to pow a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+                throw lError("attempt to pow a '%s' with a '%s'", luaTypeOf(left), luaTypeOf(right));
             }
         }
     }
@@ -1274,7 +1383,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, value));
             } else {
-                throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(luaTypeOf(value)));
+                throw lError("attempt to perform bitwise operation on a %s value", luaTypeOf(value));
             }
         }
     }
@@ -1297,7 +1406,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, value));
             } else {
-                throw new LuaError("attempt to unm a '%s'".formatted(luaTypeOf(value)));
+                throw lError("attempt to unm a '%s'", luaTypeOf(value));
             }
         }
     }
@@ -1321,7 +1430,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (callable != null) {
                 return adjustToOneValue(FunctionCall.doGeneral(callable, value));
             } else {
-                throw new LuaError("attempt to len a '%s'".formatted(luaTypeOf(value)));
+                throw lError("attempt to len a '%s'", luaTypeOf(value));
             }
         }
 
@@ -1362,7 +1471,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
         @Fallback
         public static void doError(String errorMsg, Object obj, Object key, Object val) {
-            throw new LuaError(errorMsg.formatted(luaTypeOf(key)));
+            throw lError(errorMsg, luaTypeOf(key));
         }
     }
 
@@ -1377,7 +1486,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
         @Fallback
         public static Object doError(String errorMsg, Object obj, Object key) {
-            throw new LuaError(errorMsg.formatted(luaTypeOf(key)));
+            throw lError(errorMsg, luaTypeOf(key));
         }
     }
 
@@ -1401,9 +1510,9 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         public static void doKeyError(LuaMetaObject indexable, Object key, Object value,
                                       @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             if (key == NIL) {
-                throw new LuaError("table index is nil");
+                throw lError("table index is nil");
             } else {
-                throw new LuaError("table index is NaN");
+                throw lError("table index is NaN");
             }
         }
 
@@ -1415,7 +1524,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
         @Fallback
         public static void doTypeError(Object indexable, Object key, Object value) {
-            throw new LuaError("trying to index a " + luaTypeOf(indexable) + " value");
+            throw lError("trying to index a %s value", luaTypeOf(indexable));
         }
 
         public static boolean isNaN(Object obj) {
@@ -1502,7 +1611,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             Object metaObject = indexable.getMetatable().readHashValue("__newindex", lib);
             while (true) {
                 if (metaObject == NIL) {
-                    throw new LuaError("trying to call a " + luaTypeOf(prev) + " value");
+                    throw lError("trying to call a %s value", luaTypeOf(prev));
                 } else if (metaObject instanceof LuaFunction function) {
                     return function;
                 }
@@ -1562,9 +1671,9 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         public static Object doKeyError(boolean errorOnTypeFail, LuaMetaObject indexable, Object key,
                                         @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             if (key == NIL) {
-                throw new LuaError("table index is nil");
+                throw lError("table index is nil");
             } else {
-                throw new LuaError("table index is NaN");
+                throw lError("table index is NaN");
             }
         }
 
@@ -1587,7 +1696,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             if (!errorOnTypeFail) {
                 return NIL;
             }
-            throw new LuaError("trying to index a " + luaTypeOf(indexable) + " value");
+            throw lError("trying to index a %s value", luaTypeOf(indexable));
         }
 
         public static boolean isNaN(Object obj) {
@@ -1674,7 +1783,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             Object metaObject = indexable.getMetatable().readHashValue("__index", lib);
             while (true) {
                 if (metaObject == NIL) {
-                    throw new LuaError("trying to call a " + luaTypeOf(prev) + " value");
+                    throw lError("trying to call a %s value", luaTypeOf(prev));
                 } else if (metaObject instanceof LuaFunction function) {
                     return function;
                 }
@@ -1691,8 +1800,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @ConstantOperand(name = "func", type = Supplier.class)
     public static final class BuiltinSupplier {
         @Specialization
-        @SuppressWarnings("unchecked")
         public static Object doCall(Supplier<?> func) {
+            return get(func);
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static Object get(Supplier<?> func) {
             return ((Supplier<Object>) func).get();
         }
     }
@@ -1701,8 +1815,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @ConstantOperand(name = "func", type = Function.class)
     public static final class BuiltinFunction {
         @Specialization
-        @SuppressWarnings("unchecked")
         public static Object doCall(Function<?, ?> func, Object arg0) {
+            return apply(func, arg0);
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static Object apply(Function<?, ?> func, Object arg0) {
             return ((Function<Object, Object>) func).apply(arg0);
         }
     }
@@ -1711,8 +1830,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @ConstantOperand(name = "func", type = BiFunction.class)
     public static final class BuiltinBiFunction {
         @Specialization
-        @SuppressWarnings("unchecked")
         public static Object doCall(BiFunction<?, ?, ?> func, Object arg0, Object arg1) {
+            return apply(func, arg0, arg1);
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static Object apply(BiFunction<?, ?, ?> func, Object arg0, Object arg1) {
             return ((BiFunction<Object, Object, Object>) func).apply(arg0, arg1);
         }
     }
@@ -1721,8 +1845,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @ConstantOperand(name = "func", type = TriFunction.class)
     public static final class BuiltinTriFunction {
         @Specialization
-        @SuppressWarnings("unchecked")
         public static Object doCall(TriFunction<?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2) {
+            return apply(func, arg0, arg1, arg2);
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static Object apply(TriFunction<?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2) {
             return ((TriFunction<Object, Object, Object, Object>) func).apply(arg0, arg1, arg2);
         }
     }
@@ -1731,8 +1860,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @ConstantOperand(name = "func", type = QuadFunction.class)
     public static final class BuiltinQuadFunction {
         @Specialization
-        @SuppressWarnings("unchecked")
         public static Object doCall(QuadFunction<?, ?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2, Object arg3) {
+            return apply(func, arg0, arg1, arg2, arg3);
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static Object apply(QuadFunction<?, ?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2, Object arg3) {
             return ((QuadFunction<Object, Object, Object, Object, Object>) func).apply(arg0, arg1, arg2, arg3);
         }
     }
@@ -1741,8 +1875,13 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @ConstantOperand(name = "func", type = QuintFunction.class)
     public static final class BuiltinQuintFunction {
         @Specialization
-        @SuppressWarnings("unchecked")
         public static Object doCall(QuintFunction<?, ?, ?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2, Object arg3, Object arg4) {
+            return apply(func, arg0, arg1, arg2, arg3, arg4);
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static Object apply(QuintFunction<?, ?, ?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2, Object arg3, Object arg4) {
             return ((QuintFunction<Object, Object, Object, Object, Object, Object>) func).apply(arg0, arg1, arg2, arg3, arg4);
         }
     }
@@ -1751,10 +1890,15 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @ConstantOperand(name = "func", type = Consumer.class)
     public static final class BuiltinConsumer {
         @Specialization
-        @SuppressWarnings("unchecked")
         public static Object doCall(Consumer<?> func, Object arg0) {
-            ((Consumer<Object>) func).accept(arg0);
+            accept(func, arg0);
             return NIL;
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static void accept(Consumer<?> func, Object arg0) {
+            ((Consumer<Object>) func).accept(arg0);
         }
     }
 
@@ -1764,8 +1908,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         @SuppressWarnings("unchecked")
         public static Object doCall(BiConsumer<?, ?> func, Object arg0, Object arg1) {
-            ((BiConsumer<Object, Object>) func).accept(arg0, arg1);
+            accept(func, arg0, arg1);
             return NIL;
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static void accept(BiConsumer<?, ?> func, Object arg0, Object arg1) {
+            ((BiConsumer<Object, Object>) func).accept(arg0, arg1);
         }
     }
 
@@ -1775,8 +1925,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @Specialization
         @SuppressWarnings("unchecked")
         public static Object doCall(TriConsumer<?, ?, ?> func, Object arg0, Object arg1, Object arg2) {
-            ((TriConsumer<Object, Object, Object>) func).accept(arg0, arg1, arg2);
+            accept(func, arg0, arg1, arg2);
             return NIL;
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static void accept(TriConsumer<?, ?, ?> func, Object arg0, Object arg1, Object arg2) {
+            ((TriConsumer<Object, Object, Object>) func).accept(arg0, arg1, arg2);
         }
     }
 
@@ -1786,6 +1942,12 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class BuiltinLanguageQuintFunction {
         @Specialization
         public static Object doCall(LuaLanguage lang, QuintFunction<?, ?, ?, ?, ?, ?> func, Object arg0, Object arg1, Object arg2, Object arg3) {
+            return apply(func, lang, arg0, arg1, arg2, arg3);
+        }
+
+        @SuppressWarnings("unchecked")
+        @CompilerDirectives.TruffleBoundary
+        private static Object apply(QuintFunction<?, ?, ?, ?, ?, ?> func, Object lang, Object arg0, Object arg1, Object arg2, Object arg3) {
             return ((QuintFunction<Object, Object, Object, Object, Object, Object>) func).apply(lang, arg0, arg1, arg2, arg3);
         }
     }

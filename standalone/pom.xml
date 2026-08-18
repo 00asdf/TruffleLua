@@ -85,6 +85,8 @@
                                         ${env.JAVA_HOME}/bin/native-image
                                     </executable>
                                     <commandlineArgs>
+                                        --add-opens=org.graalvm.truffle/com.oracle.truffle.object=at.jku.ssw.lua.lualanguage
+                                        --gc=G1
                                         -p %classpath
                                         -H:+ReportExceptionStackTraces
                                         -m ${launcherClass}

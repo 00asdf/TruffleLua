@@ -157,21 +157,17 @@ public class LGlobals {
         return tbl;
     }
 
+    @TruffleBoundary
     public static String tostring(Object obj) {
         // TODO enable meta
         return switch (obj) {
             case LuaNil ignored -> "nil";
             case String s -> s;
             case Long l -> l.toString();
-            case Double d -> doubleToString(d);
+            case Double d -> d.toString();
             case Boolean b -> b.toString();
             default -> luaTypeOf(obj) + ": 0x" + Integer.toHexString(obj.hashCode());
         };
-    }
-
-    @TruffleBoundary
-    private static String doubleToString(double d) {
-        return Double.toString(d);
     }
 
     public static Object tonumber(Object obj) {
@@ -285,8 +281,8 @@ public class LGlobals {
             case Long lx -> y instanceof Long ly
                     ? lx.longValue() == ly.longValue()
                     : y instanceof Double dy
-                      ? lx.doubleValue() == dy.doubleValue()
-                      : false;
+                    ? lx.doubleValue() == dy.doubleValue()
+                    : false;
             case Double dx -> y instanceof Number ny
                     ? dx.doubleValue() == ny.doubleValue()
                     : false;
@@ -361,7 +357,6 @@ public class LGlobals {
         customEnv.writeHashEntry("searchers", ((LuaTable) env.readHashValue("package", lib)).readHashValue("searchers", lib), lib);
         customEnv.writeHashEntry("pairs", env.readHashValue("pairs", lib), lib);
         customEnv.writeHashEntry("print", env.readHashValue("print", lib), lib);
-        // TODO for-loop
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, new LuaBytecodeParser(lang, "require.lua", """
                         local function internalRequire(modname)
                             local pkg = loaded[modname]

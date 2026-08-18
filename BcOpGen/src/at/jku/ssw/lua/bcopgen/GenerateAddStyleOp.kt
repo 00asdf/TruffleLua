@@ -49,15 +49,21 @@ private fun createBitwiseClass(name: String, op: String, metaName: String) = """
                             if (numL instanceof Long ll) {
                                 if (numR instanceof Long lr) {
                                     doLongs(ll, lr);
+                                } else if (numR instanceof Double dr) {
+                                    doLD(ll, dr.doubleValue());
                                 } else {
-                                    doLD(ll, numR.doubleValue());
+                                    throw new IllegalStateException("should not reach");
+                                }
+                            } else if (numL instanceof Double dl) {
+                                if (numR instanceof Long lr) {
+                                    doDL(dl.doubleValue(), lr);
+                                } else if (numR instanceof Double dr) {
+                                    doDoubles(dl.doubleValue(), dr.doubleValue());
+                                } else {
+                                    throw new IllegalStateException("should not reach");
                                 }
                             } else {
-                                if (numR instanceof Long lr) {
-                                    doDL(numL.doubleValue(), lr);
-                                } else {
-                                    doDoubles(numL.doubleValue(), numR.doubleValue());
-                                }
+                                throw new IllegalStateException("should not reach");
                             }
                         }
                     }
@@ -67,7 +73,7 @@ private fun createBitwiseClass(name: String, op: String, metaName: String) = """
                 if (callable != null) {
                     return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
                 } else {
-                    throw new LuaError("attempt to $metaName a '%s' with a '%s'".formatted(luaTypeOf(left), luaTypeOf(right)));
+                    throw lError("attempt to $metaName a '%s' with a '%s'", luaTypeOf(left), luaTypeOf(right));
                 }
             }
         }

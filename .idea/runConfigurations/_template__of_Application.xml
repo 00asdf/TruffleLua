@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="true" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="at.jku.ssw.lua.launcher.Main" />
+    <module name="lualauncher" />
+    <option name="VM_PARAMETERS" value="--add-opens=org.graalvm.truffle/com.oracle.truffle.object=at.jku.ssw.lua.lualanguage" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

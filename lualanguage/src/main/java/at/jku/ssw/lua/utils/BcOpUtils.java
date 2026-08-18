@@ -51,7 +51,7 @@ public class BcOpUtils {
     public static Number tryCoerceToNumber(Object maybeNum) {
         return maybeNum instanceof Number n ? n
                 : maybeNum instanceof String s ? coerceStringToNumber(s)
-                  : null;
+                : null;
     }
 
     @CompilerDirectives.TruffleBoundary
@@ -73,6 +73,7 @@ public class BcOpUtils {
         }
     }
 
+    @CompilerDirectives.TruffleBoundary
     public static String luaTypeOf(Object obj) {
         return switch (obj) {
             case null -> "__java_null__";
@@ -95,7 +96,11 @@ public class BcOpUtils {
     }
 
     public static boolean isIntCoercible(Number number) {
-        return number != null && (number instanceof Long || number.doubleValue() == number.longValue());
+        return number != null && (number instanceof Long || number instanceof Double d && d.doubleValue() == d.longValue());
+    }
+
+    public static boolean isIntCoercible(double number) {
+        return number == (long) number;
     }
 
     /*
@@ -171,5 +176,15 @@ public class BcOpUtils {
             default ->
                     throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
         };
+    }
+
+    @CompilerDirectives.TruffleBoundary
+    public static LuaError lError(String fmt, Object... args) throws LuaError {
+        throw new LuaError(fmt.formatted(args));
+    }
+
+    @CompilerDirectives.TruffleBoundary
+    public static LuaError lError(String msg) throws LuaError {
+        throw new LuaError(msg);
     }
 }

@@ -21,10 +21,20 @@ private fun createBitwiseClass(name: String, op: String, metaName: String) = """
             public static long doLongs(long left, long right) {
                 return left $op right;
             }
-
+        
+            @Specialization(guards = "isIntCoercible(right)")
+            public static long doLD(long left, double right) {
+                return doLongs(left, (long) right);
+            }
+    
+            @Specialization(guards = "isIntCoercible(left)")
+            public static long doDL(double left, long right) {
+                return doLongs((long) left, right);
+            }
+    
             @Specialization(guards = {"isIntCoercible(left)", "isIntCoercible(right)"})
-            public static long doNumbers(Number left, Number right) {
-                return doLongs(left.longValue(), right.longValue());
+            public static long doDoubles(double left, double right) {
+                return doLongs((long) left, (long) right);
             }
 
             @Fallback
@@ -33,8 +43,8 @@ private fun createBitwiseClass(name: String, op: String, metaName: String) = """
                 if (callable != null) {
                     return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
                 } else {
-                    throw new LuaError("attempt to perform bitwise operation on a %s value".formatted(
-                            luaTypeOf(left instanceof Number nl && isIntCoercible(nl) ? right : left)));
+                    throw lError("attempt to perform bitwise operation on a %s value",
+                            luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
                 }
             }
         }

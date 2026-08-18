@@ -1,3 +1,6 @@
+import at.jku.ssw.lua.LuaLanguageProvider;
+import com.oracle.truffle.api.provider.TruffleLanguageProvider;
+
 open module at.jku.ssw.lua.lualanguage {
     exports at.jku.ssw.lua;
     exports at.jku.ssw.lua.ast;
@@ -10,4 +13,6 @@ open module at.jku.ssw.lua.lualanguage {
     requires org.apache.commons.rng.core;
     requires org.graalvm.polyglot;
     requires org.graalvm.truffle;
+
+    provides TruffleLanguageProvider with LuaLanguageProvider;
 }
