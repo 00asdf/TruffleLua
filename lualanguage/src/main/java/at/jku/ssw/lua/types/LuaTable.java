@@ -9,8 +9,6 @@ import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 import com.oracle.truffle.api.object.Shape;
-import com.oracle.truffle.object.PropertyMap;
-import com.oracle.truffle.object.ShapeBasic;
 
 import java.util.Arrays;
 import java.util.TreeSet;
@@ -139,21 +137,19 @@ public final class LuaTable extends LuaObject {
 
     @CompilerDirectives.TruffleBoundary
     public Object nextKey(Object key) {
-        if (!(getShape() instanceof ShapeBasic shape)) {
-            throw new RuntimeException("unexpected type " + getShape().getClass().getName());
-        }
-        PropertyMap propertyMap = shape.getPropertyMap();
-        boolean foundKeyInSequence = false;
         if (key == NIL) {
             // get the first key
             if (!sequenceKeys.isEmpty()) {
+                // try getting a key from objects stored in the array
                 var first = sequenceKeys.first();
                 if (first != null && first.inSequence) {
                     return first.start;
                 }
             }
+            // if we had nothing in the sequence, we get the first dynamic object key
+            var propertyMap = DynObjReflectionHacks.accessor(this);
             if (!propertyMap.isEmpty()) {
-                Object nextKey = DynObjReflectionHacks.getFirstKey(propertyMap);
+                Object nextKey = propertyMap.getFirstKey();
                 return nextKey == null ? NIL : nextKey;
             }
             return NIL;
@@ -171,8 +167,9 @@ public final class LuaTable extends LuaObject {
                         } else if (currentBlock.end == l.longValue()) {
                             // we found this key in the sequence but there are no more sequence keys
                             // therefore we get the head of the property key list
+                            var propertyMap = DynObjReflectionHacks.accessor(this);
                             if (!propertyMap.isEmpty()) {
-                                Object nextKey = DynObjReflectionHacks.getFirstKey(propertyMap);
+                                Object nextKey = propertyMap.getFirstKey();
                                 return nextKey == null ? NIL : nextKey;
                             }
                             return NIL;
@@ -184,10 +181,11 @@ public final class LuaTable extends LuaObject {
                 }
             }
             // not in sequence data
+            var propertyMap = DynObjReflectionHacks.accessor(this);
             if (!propertyMap.containsKey(key)) {
                 throw new IllegalArgumentException("key neither NIL nor in the table");
             }
-            Object nextKey = DynObjReflectionHacks.getNextProperty(propertyMap, key);
+            Object nextKey = propertyMap.getNextProperty(key);
             return nextKey == null ? NIL : nextKey;
         }
     }

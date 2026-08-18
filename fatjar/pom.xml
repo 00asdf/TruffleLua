@@ -34,6 +34,9 @@
                         <manifest>
                             <mainClass>at.jku.ssw.lua.launcher.Main</mainClass>
                         </manifest>
+                        <manifestEntries>
+                            <Multi-Release>true</Multi-Release>
+                        </manifestEntries>
                     </archive>
                     <appendAssemblyId>false</appendAssemblyId>
                 </configuration>
