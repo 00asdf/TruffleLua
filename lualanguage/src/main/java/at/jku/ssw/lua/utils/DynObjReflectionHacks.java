@@ -1,13 +1,13 @@
 package at.jku.ssw.lua.utils;
 
-import com.oracle.truffle.api.CompilerDirectives;
-import com.oracle.truffle.api.object.DynamicObject;
-
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+
+import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.object.DynamicObject;
 
 public final class DynObjReflectionHacks {
     private static final Class<?> TRIE_PROPERTY_MAP_CLASS;
@@ -43,22 +43,19 @@ public final class DynObjReflectionHacks {
 
     private static MethodHandle toMethodHandle(MethodHandles.Lookup privateLookup, Field f) throws NoSuchFieldException, IllegalAccessException {
         var headHandle = privateLookup.findGetter(
-                f.getDeclaringClass(),
-                f.getName(),
-                f.getType()
-        );
+                        f.getDeclaringClass(),
+                        f.getName(),
+                        f.getType());
         return headHandle.asType(headHandle.type().erase());
     }
 
     private static MethodHandle toMethodHandle(MethodHandles.Lookup privateLookup, Method m) throws NoSuchMethodException, IllegalAccessException {
         var handle = privateLookup.findVirtual(
-                m.getDeclaringClass(),
-                m.getName(),
-                MethodType.methodType(m.getReturnType(), m.getParameterTypes())
-        );
+                        m.getDeclaringClass(),
+                        m.getName(),
+                        MethodType.methodType(m.getReturnType(), m.getParameterTypes()));
         return handle.asType(handle.type().erase());
     }
-
 
     @CompilerDirectives.TruffleBoundary
     public static DynObjPropertyAccessor accessor(DynamicObject obj) {
@@ -78,10 +75,10 @@ public final class DynObjReflectionHacks {
         return new DynObjPropertyAccessor(map);
     }
 
-
     public static final class DynObjPropertyAccessor {
         /**
-         * This is the {@link com.oracle.truffle.api.object.TriePropertyMap} this accessor is providing methods for.
+         * This is the {@link com.oracle.truffle.api.object.TriePropertyMap} this accessor is
+         * providing methods for.
          */
         private final Object map;
 

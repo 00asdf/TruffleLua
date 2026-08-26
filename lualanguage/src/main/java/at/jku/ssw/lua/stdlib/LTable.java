@@ -1,5 +1,12 @@
 package at.jku.ssw.lua.stdlib;
 
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+import static at.jku.ssw.lua.utils.BcOpUtils.extractIntegerArg;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
+
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.object.DynamicObjectLibrary;
+
 import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaLanguage;
@@ -8,12 +15,6 @@ import at.jku.ssw.lua.types.InternalControlFlowException;
 import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaFunction;
 import at.jku.ssw.lua.types.LuaTable;
-import com.oracle.truffle.api.bytecode.BytecodeConfig;
-import com.oracle.truffle.api.object.DynamicObjectLibrary;
-
-import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.extractIntegerArg;
-import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 public class LTable {
 
@@ -27,10 +28,7 @@ public class LTable {
                             end
                             return r
                         end
-                        """, NIL))
-                .getNode(1)
-                .setConstants(false, 5, false, NIL, "concat_slow")
-                .wrapNoCaptures();
+                        """, NIL)).getNode(1).setConstants(false, 5, false, NIL, "concat_slow").wrapNoCaptures();
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -149,7 +147,8 @@ public class LTable {
             throw new RuntimeException("moving too many table elements at once");
         }
         var lib = DynamicObjectLibrary.getUncached();
-        // in LuaC these accesses/stores are regular instead of raw, but I don't care because the rest in _ENV.table is also raw
+        // in LuaC these accesses/stores are regular instead of raw, but I don't care because the
+        // rest in _ENV.table is also raw
         var tempStore = new Object[(int) (e - f + 1)];
         for (int i = 0; i < tempStore.length; i++) {
             tempStore[i] = source.readHashValue(i + f, lib);
@@ -207,46 +206,46 @@ public class LTable {
     public static LuaFunction sort_(LuaLanguage lang, LuaTable env) {
         // TODO sneaky swap
         LuaFunction sortingFunc = (LuaFunction) LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, new LuaBytecodeParser(lang, "math.sort", """
-                local function quick_sort(list, left, right)
-                    if left >= right then return end
-                    local i = left
-                    local j = right
-                    local pivot = list[(i + j) // 2]
-                    repeat
-                        while list[i] < pivot do i = i + 1 end
-                        while list[j] > pivot do j = j - 1 end
-                        if i <= j then
-                            list[i], list[j] = list[j], list[i]
-                            i = i + 1
-                            j = j - 1
+                        local function quick_sort(list, left, right)
+                            if left >= right then return end
+                            local i = left
+                            local j = right
+                            local pivot = list[(i + j) // 2]
+                            repeat
+                                while list[i] < pivot do i = i + 1 end
+                                while list[j] > pivot do j = j - 1 end
+                                if i <= j then
+                                    list[i], list[j] = list[j], list[i]
+                                    i = i + 1
+                                    j = j - 1
+                                end
+                            until i > j
+                            quick_sort(list, left, j)
+                            quick_sort(list, i, right)
                         end
-                    until i > j
-                    quick_sort(list, left, j)
-                    quick_sort(list, i, right)
-                end
-                local function quick_sort_with_comp(list, comp, left, right)
-                    if left >= right then return end
-                    local i = left
-                    local j = right
-                    local pivot = list[(i + j) // 2]
-                    repeat
-                        while comp(list[i], pivot) do i = i + 1 end
-                        while comp(pivot, list[j]) do j = j - 1 end
-                        if i <= j then
-                            list[i], list[j] = list[j], list[i]
-                            i = i + 1
-                            j = j - 1
+                        local function quick_sort_with_comp(list, comp, left, right)
+                            if left >= right then return end
+                            local i = left
+                            local j = right
+                            local pivot = list[(i + j) // 2]
+                            repeat
+                                while comp(list[i], pivot) do i = i + 1 end
+                                while comp(pivot, list[j]) do j = j - 1 end
+                                if i <= j then
+                                    list[i], list[j] = list[j], list[i]
+                                    i = i + 1
+                                    j = j - 1
+                                end
+                            until i > j
+                            quick_sort_with_comp(list, comp, left, j)
+                            quick_sort_with_comp(list, comp, i, right)
                         end
-                    until i > j
-                    quick_sort_with_comp(list, comp, left, j)
-                    quick_sort_with_comp(list, comp, i, right)
-                end
-                local function sort(list, comp)
-                    if comp == nil then quick_sort(list, 1, #list)
-                    else quick_sort_with_comp(list, comp, 1, #list) end
-                end
-                return sort
-                """, env)).getNode(0).wrapNoCaptures().call();
+                        local function sort(list, comp)
+                            if comp == nil then quick_sort(list, 1, #list)
+                            else quick_sort_with_comp(list, comp, 1, #list) end
+                        end
+                        return sort
+                        """, env)).getNode(0).wrapNoCaptures().call();
         sortingFunc.target().setConstants(true, 2, false, env, "table.sort");
         return sortingFunc;
     }

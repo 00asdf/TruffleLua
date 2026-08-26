@@ -15,8 +15,7 @@ public interface AST {
     void accept(Visitor v);
 
     record FunctionDefNode(Position pos, boolean isChunk, LocalVariableAccessor[] captures, boolean hasVararg,
-                           LocalVariableAccessor[] accessors,
-                           AST body) implements AST {
+                    LocalVariableAccessor[] accessors, AST body) implements AST {
         @Override
         public void accept(Visitor v) {
             v.visitFunctionDef(this);
@@ -249,7 +248,7 @@ public interface AST {
     }
 
     record ForStepNode(Position pos, LocalVariableAccessor controlVar, LocalVariableAccessor step,
-                       SymbolTable.JumpLabel breakLabel) implements AST {
+                    SymbolTable.JumpLabel breakLabel) implements AST {
         @Override
         public void accept(Visitor v) {
             v.visitForStep(this);

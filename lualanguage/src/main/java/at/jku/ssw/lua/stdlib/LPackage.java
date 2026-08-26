@@ -1,13 +1,7 @@
 package at.jku.ssw.lua.stdlib;
 
-import at.jku.ssw.lua.LuaBytecodeRootNode;
-import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
-import at.jku.ssw.lua.LuaLanguage;
-import at.jku.ssw.lua.types.LuaError;
-import at.jku.ssw.lua.types.LuaTable;
-import com.oracle.truffle.api.bytecode.BytecodeConfig;
-import com.oracle.truffle.api.bytecode.BytecodeLocal;
-import com.oracle.truffle.api.object.DynamicObjectLibrary;
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -17,27 +11,33 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
 
-import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.bytecode.BytecodeLocal;
+import com.oracle.truffle.api.object.DynamicObjectLibrary;
+
+import at.jku.ssw.lua.LuaBytecodeRootNode;
+import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
+import at.jku.ssw.lua.LuaLanguage;
+import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaTable;
 
 public class LPackage {
 
     public static final String DEFAULT_PATH = ("" +
-            "/usr/local/share/lua/5.4/?.lua%1$s" +
-            "/usr/local/share/lua/5.4/?/init.lua%1$s" +
-            "/usr/local/lib/lua/5.4/?.lua%1$s" +
-            "/usr/local/lib/lua/5.4/?/init.lua%1$s" +
-            "./?.lua%1$s" +
-            "./?/init.lua").formatted(File.pathSeparator);
+                    "/usr/local/share/lua/5.4/?.lua%1$s" +
+                    "/usr/local/share/lua/5.4/?/init.lua%1$s" +
+                    "/usr/local/lib/lua/5.4/?.lua%1$s" +
+                    "/usr/local/lib/lua/5.4/?/init.lua%1$s" +
+                    "./?.lua%1$s" +
+                    "./?/init.lua").formatted(File.pathSeparator);
 
     public static String config() {
         return String.join("\n", List.of(
-                File.separator,
-                File.pathSeparator,
-                "?",
-                "!",
-                "-"
-        ));
+                        File.separator,
+                        File.pathSeparator,
+                        "?",
+                        "!",
+                        "-"));
     }
 
     public static Object[] searchpath(Object name, Object path, Object sep, Object rep) {
@@ -73,9 +73,7 @@ public class LPackage {
                 tried.add(attempt);
             }
         }
-        return new Object[]{
-                NIL,
-                String.join("\n\t", tried)
+        return new Object[]{NIL, String.join("\n\t", tried)
         };
 
     }

@@ -31,12 +31,12 @@ public enum TokenType {
     BAND("&", "band"),
     SHL("<<", "shl"),
     SHR(">>", "shr"),
-    ADD("+","add"),
-    SUB("-","sub", "unm"),
-    MULT("*","mul"),
+    ADD("+", "add"),
+    SUB("-", "sub", "unm"),
+    MULT("*", "mul"),
     DIV("/", "div"),
     FDIV("//", "idiv"),
-    MOD("%","mod"),
+    MOD("%", "mod"),
     HASH("#", null, "len"),
     EXPONENT("^", "pow"),
 
@@ -60,8 +60,8 @@ public enum TokenType {
     NIL("nil"),
     FALSE("false"),
     TRUE("true"),
-    AND("and",null,"_builtin_and"),
-    OR("or",null, "_builtin_or"),
+    AND("and", null, "_builtin_and"),
+    OR("or", null, "_builtin_or"),
     NOT("not", null, "_builtin_not"),
 
     // constants
@@ -72,17 +72,19 @@ public enum TokenType {
     ;
 
     public final String rep;
-    public final String metatableFuncNameBinary; // referenced in a fragile manner in BinaryOpProxyNode / in the emitted code
-    public final String metatableFuncNameUnary; // referenced in a fragile manner in UnaryOpProxyNode / in the emitted code
+    public final String metatableFuncNameBinary;
+    public final String metatableFuncNameUnary;
 
     TokenType(String representation) {
         rep = representation;
         metatableFuncNameBinary = null;
         metatableFuncNameUnary = null;
     }
+
     TokenType(String representation, String metatableFuncNameBinary) {
         this(representation, metatableFuncNameBinary, null);
     }
+
     TokenType(String representation, String metatableFuncNameBinary, String metatableFuncNameUnary) {
         rep = representation;
         this.metatableFuncNameBinary = metatableFuncNameBinary;

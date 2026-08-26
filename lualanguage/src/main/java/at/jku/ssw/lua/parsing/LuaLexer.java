@@ -1,10 +1,10 @@
 package at.jku.ssw.lua.parsing;
 
+import static at.jku.ssw.lua.parsing.TokenType.*;
+
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
-
-import static at.jku.ssw.lua.parsing.TokenType.*;
 
 public class LuaLexer {
     public static final Position STARTING_POS = new Position(0, 0, 0);
@@ -12,8 +12,8 @@ public class LuaLexer {
     };
     private static final char CEOF = (char) -1;
     private static final Set<String> KEYWORDS = Set.of("break", "goto", "do", "end", "while", "repeat", "until", "if",
-            "then", "elseif", "else", "for", "in", "function", "local", "return", "nil", "false", "true", "and", "or",
-            "not");
+                    "then", "elseif", "else", "for", "in", "function", "local", "return", "nil", "false", "true", "and",
+                    "or", "not");
 
     private final CharStream input;
     private char cur;
@@ -25,7 +25,8 @@ public class LuaLexer {
     public LuaLexer(char[] text) {
         input = new CharStream(text);
         cur = input.next();
-        if (cur == '#') { // if file starts with #, ignore first line to achieve luac compliance regarding shebangs
+        if (cur == '#') {
+            // if file starts with #, ignore first line it's a shebang
             do {
                 cur = input.next();
             } while (cur != '\r' && cur != '\n');
@@ -38,7 +39,7 @@ public class LuaLexer {
 
     public Token next() throws LuaParsingException {
         // skip whitespace and comments
-        for (; ; ) {
+        for (;;) {
             while (Character.isWhitespace(cur)) {
                 advance();
             }
@@ -214,7 +215,7 @@ public class LuaLexer {
             }
             advance();
             var sb = new StringBuilder();
-            for (; ; advance()) {
+            for (;; advance()) {
                 if (cur == CEOF) {
                     throw new LuaParsingException(pos, "Unexpected EOF in long string literal");
                 }
@@ -353,11 +354,11 @@ public class LuaLexer {
     }
 
     public static NumberParseResult parseNumber(Position globalStartPos, Supplier<Character> getCurrCharRaw, Runnable performCharAdvance) {
-        // numbers can start with any digit, the prefix '0x' or .
-
-        // so first consume the first group of base10 digits, as that is a safe bet
-
-        final Supplier<Character> getCurrChar = () -> Character.toLowerCase(getCurrCharRaw.get()); // numbers are always case-insensitive
+        /*
+         * numbers can start with any digit, the prefix '0x' or . so first consume the first group
+         * of base10 digits, as that is a safe bet numbers are always case-insensitive
+         */
+        final Supplier<Character> getCurrChar = () -> Character.toLowerCase(getCurrCharRaw.get());
 
         final var consumed = new StringBuilder();
         // returns the number of consumed chars
@@ -384,21 +385,22 @@ public class LuaLexer {
         consumeWhile.apply(LuaLexer::isDecDigit);
 
         // now we have a set of digits (or empty if actual number starts with a period)
-        if (consumed.length() == 1 && consumed.charAt(0) == '0' && getCurrChar.get() == 'x') { // 0x prefix
+        if (consumed.length() == 1 && consumed.charAt(0) == '0' && getCurrChar.get() == 'x') { // 0x
+                                                                                               // prefix
             consumeAndAdvance.run();
-            consumeWhile.apply(LuaLexer::isHexDigit); // consume any hex digits
-            // now we got 0x445465ab
-            // so valid continuations are .1E, p-4, p+1
+            // consume any hex digits now we got 0x445465ab so valid continuations are .1E, p-4, p+1
+            consumeWhile.apply(LuaLexer::isHexDigit);
 
             var mantissaDigits = consumed.substring(2); // skip 0x
             var next = getCurrChar.get();
             if (next != '.' && next != 'p') {
                 // return the number
-                // this will always be an integer, and the last 64bits are used. Numbers that are longer will be truncated, ignoring the left digits
+                // this will always be an integer, and the last 64bits are used. Numbers that are
+                // longer will be truncated, ignoring the left digits
                 try {
                     return new NumberParseResult(-1,
-                            Long.parseUnsignedLong(mantissaDigits.length() <= 16 ? mantissaDigits : mantissaDigits.substring(mantissaDigits.length() - 16), 16),
-                            consumed.toString());
+                                    Long.parseUnsignedLong(mantissaDigits.length() <= 16 ? mantissaDigits : mantissaDigits.substring(mantissaDigits.length() - 16), 16),
+                                    consumed.toString());
                 } catch (NumberFormatException e) {
                     throw new LuaParsingException(globalStartPos, "%s is not a valid number".formatted(consumed.toString()));
                 }
@@ -417,8 +419,10 @@ public class LuaLexer {
             if (next == '.') { // always double
                 consumeAndAdvance.run();
                 var postPeriod = consumeWhile.apply(LuaLexer::isHexDigit); // consume any hex digits
-                if (consumed.toString().equals("0x.")) // "0x." is invalid, but 0x1. and 0x.1 are allowed
+                if (consumed.toString().equals("0x.")) {
+                    // "0x." is invalid, but 0x1. and 0x.1 are allowed
                     throw new LuaParsingException(globalStartPos, "malformed number");
+                }
                 // now we got 0x445465ab.65ab
 
                 double mult = 1;
@@ -431,7 +435,8 @@ public class LuaLexer {
                     else
                         throw new InternalLuaParsingError("failed to parse hex mantissa2");
                 }
-                // so next up might be p and then + or - and a base10 number (which is the next if-case)
+                // so next up might be p and then + or - and a base10 number (which is the next
+                // if-case)
             }
             next = getCurrChar.get();
             if (next == 'p') { // always double
@@ -496,9 +501,12 @@ public class LuaLexer {
                 throw new LuaParsingException(globalStartPos, "a blank string is not a valid number");
             }
             var numberSize = Double.parseDouble(consumedStr);
-            if (numberSize < Long.MAX_VALUE * 1.5d) { // if it definitely parsable in an unsigned manner, parse it as unsigned, then check the exact size
+            if (numberSize < Long.MAX_VALUE * 1.5d) {
+                // if it definitely parsable in an unsigned manner, parse it as unsigned, then check
+                // the exact size
                 var ulong = Long.parseUnsignedLong(consumedStr);
-                if (Long.compareUnsigned(ulong, 0x8000_0000_0000_0000L) < 0) { // compare with 2^63; if number<2^63, it fits in a lua integer
+                if (Long.compareUnsigned(ulong, 0x8000_0000_0000_0000L) < 0) {
+                    // compare with 2^63; if number<2^63, it fits in a lua integer
                     return new NumberParseResult(-1, ulong, consumed.toString());
                 }
                 // else fall through to next one
@@ -510,10 +518,9 @@ public class LuaLexer {
 
     public static boolean isIdentStart(char c) {
         return c != CEOF && (c == '_' |
-                ((((1 << Character.UPPERCASE_LETTER) |
-                        (1 << Character.LOWERCASE_LETTER) |
-                        (1 << Character.TITLECASE_LETTER))
-                        >> Character.getType(c)) & 1) != 0);
+                        ((((1 << Character.UPPERCASE_LETTER) |
+                                        (1 << Character.LOWERCASE_LETTER) |
+                                        (1 << Character.TITLECASE_LETTER)) >> Character.getType(c)) & 1) != 0);
     }
 
     public static boolean isIdentContinuation(char c) {

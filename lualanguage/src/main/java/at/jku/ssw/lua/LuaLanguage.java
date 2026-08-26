@@ -1,8 +1,10 @@
 package at.jku.ssw.lua;
 
-import at.jku.ssw.lua.ast.LuaBytecodeParser;
-import at.jku.ssw.lua.types.LuaObjectArrayWrapper;
-import at.jku.ssw.lua.types.LuaTable;
+import java.io.IOException;
+
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Value;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.TruffleLanguage;
@@ -10,10 +12,10 @@ import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.bytecode.BytecodeRootNodes;
 import com.oracle.truffle.api.object.Shape;
 import com.oracle.truffle.api.source.Source;
-import org.graalvm.polyglot.Context;
-import org.graalvm.polyglot.Value;
 
-import java.io.IOException;
+import at.jku.ssw.lua.ast.LuaBytecodeParser;
+import at.jku.ssw.lua.types.LuaObjectArrayWrapper;
+import at.jku.ssw.lua.types.LuaTable;
 
 @TruffleLanguage.Registration(id = LuaLanguage.ID, name = "Lua")
 public class LuaLanguage extends TruffleLanguage<LuaLanguage> {

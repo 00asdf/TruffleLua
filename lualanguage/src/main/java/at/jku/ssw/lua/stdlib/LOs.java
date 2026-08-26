@@ -13,9 +13,9 @@ public class LOs {
     public static void exit(Object code, Object close) {
         // TODO closables
         throw new LuaExitException(code instanceof Boolean b
-                ? b.booleanValue() ? EXIT_SUCCESS : EXIT_FAILURE
-                : code instanceof Number n
-                  ? n.longValue()
-                  : EXIT_SUCCESS);
+                        ? b.booleanValue() ? EXIT_SUCCESS : EXIT_FAILURE
+                        : code instanceof Number n
+                                        ? n.longValue()
+                                        : EXIT_SUCCESS);
     }
 }

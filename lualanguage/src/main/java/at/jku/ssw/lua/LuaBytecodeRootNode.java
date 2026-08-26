@@ -1,12 +1,12 @@
 package at.jku.ssw.lua;
 
-import at.jku.ssw.lua.stdlib.LGlobals;
-import at.jku.ssw.lua.types.*;
-import at.jku.ssw.lua.utils.BcOpUtils;
-import at.jku.ssw.lua.utils.funcs.QuadFunction;
-import at.jku.ssw.lua.utils.funcs.QuintFunction;
-import at.jku.ssw.lua.utils.funcs.TriConsumer;
-import at.jku.ssw.lua.utils.funcs.TriFunction;
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+import static at.jku.ssw.lua.utils.BcOpUtils.*;
+import static at.jku.ssw.lua.utils.Singletons.EMPTY_OBJ_ARRAY;
+
+import java.util.Arrays;
+import java.util.function.*;
+
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -22,32 +22,24 @@ import com.oracle.truffle.api.nodes.DirectCallNode;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 
-import java.util.Arrays;
-import java.util.function.*;
-
-import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.*;
-import static at.jku.ssw.lua.utils.Singletons.EMPTY_OBJ_ARRAY;
+import at.jku.ssw.lua.stdlib.LGlobals;
+import at.jku.ssw.lua.types.*;
+import at.jku.ssw.lua.utils.BcOpUtils;
+import at.jku.ssw.lua.utils.funcs.QuadFunction;
+import at.jku.ssw.lua.utils.funcs.QuintFunction;
+import at.jku.ssw.lua.utils.funcs.TriConsumer;
+import at.jku.ssw.lua.utils.funcs.TriFunction;
 
 @GenerateBytecode(languageClass = LuaLanguage.class)
 @ShortCircuitOperation(name = "Or", operator = ShortCircuitOperation.Operator.OR_RETURN_VALUE, booleanConverter = LuaBytecodeRootNode.ToBoolean.class)
 @ShortCircuitOperation(name = "And", operator = ShortCircuitOperation.Operator.AND_RETURN_VALUE, booleanConverter = LuaBytecodeRootNode.ToBoolean.class)
 public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRootNode {
 
-    @CompilationFinal
-    private int argCnt;
-
-    @CompilationFinal
-    private boolean hasParamsArg;
-
-    @CompilationFinal
-    private Object env;
-
-    @CompilationFinal
-    private String internalName;
-
-    @CompilationFinal
-    private boolean hasCaptures;
+    @CompilationFinal private int argCnt;
+    @CompilationFinal private boolean hasParamsArg;
+    @CompilationFinal private Object env;
+    @CompilationFinal private String internalName;
+    @CompilationFinal private boolean hasCaptures;
 
     protected LuaBytecodeRootNode(LuaLanguage language, FrameDescriptor frameDescriptor) {
         super(language, frameDescriptor);
@@ -91,11 +83,11 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @Override
     public String toString() {
         return super.toString() + "{%s(%s%s)%s@%s}".formatted(
-                getInternalName(),
-                "Par".repeat(getArgCnt() - (hasParamsArg() ? 1 : 0)),
-                hasParamsArg() ? "..." : "",
-                hasCaptures() ? "_cap_" : "",
-                getEnv());
+                        getInternalName(),
+                        "Par".repeat(getArgCnt() - (hasParamsArg() ? 1 : 0)),
+                        hasParamsArg() ? "..." : "",
+                        hasCaptures() ? "_cap_" : "",
+                        getEnv());
     }
 
     /*
@@ -140,10 +132,10 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class FunctionCall {
         @Specialization(limit = "3", guards = "function.target().getCallTarget() == cachedTarget")
         public static Object doDirect(String errorPos, LuaFunction function, @Variadic Object[] arguments,
-                                      @Cached("function.target().getCallTarget()") RootCallTarget cachedTarget,
-                                      @Cached("create(cachedTarget)") DirectCallNode callNode,
-                                      @Cached("function.target().hasParamsArg()") boolean hasParamsArg,
-                                      @Cached("function.target().getArgCnt()") int argCnt) {
+                        @Cached("function.target().getCallTarget()") RootCallTarget cachedTarget,
+                        @Cached("create(cachedTarget)") DirectCallNode callNode,
+                        @Cached("function.target().hasParamsArg()") boolean hasParamsArg,
+                        @Cached("function.target().getArgCnt()") int argCnt) {
             return callNode.call(adjustArguments(function.captures(), hasParamsArg, argCnt, arguments));
         }
 
@@ -155,7 +147,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         // TODO cache that stuff
         @Specialization(guards = "isMetaCall(metaObject, lib)")
         public static Object doMeta(String errorPos, LuaMetaObject metaObject, @Variadic Object[] arguments,
-                                    @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             Object curObj = metaObject;
             while (true) {
                 if (curObj instanceof LuaMetaObject meta) {
@@ -181,8 +173,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         @CompilerDirectives.TruffleBoundary
         private static LuaError makeTypeError(String errorPos, Object callable) {
             String msg = LuaLanguage.PRINT_CALL_ERROR_LOCATION
-                    ? "attempt to call a '" + luaTypeOf(callable) + "' value at " + errorPos
-                    : "attempt to call a '" + luaTypeOf(callable) + "' value";
+                            ? "attempt to call a '" + luaTypeOf(callable) + "' value at " + errorPos
+                            : "attempt to call a '" + luaTypeOf(callable) + "' value";
             return new LuaError(msg);
         }
 
@@ -202,9 +194,9 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
             }
             Object cur = metaObject.getMetatable().readHashValue("__call", lib);
             while (!(cur instanceof LuaFunction) &&
-                    cur instanceof LuaMetaObject lm &&
-                    lm.hasMetatable() &&
-                    lm.getMetatable().containsKey("__call", lib)) {
+                            cur instanceof LuaMetaObject lm &&
+                            lm.hasMetatable() &&
+                            lm.getMetatable().containsKey("__call", lib)) {
                 cur = lm.getMetatable().readHashValue("__call", lib);
             }
             return cur != NIL;
@@ -238,7 +230,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         private static void adjustDispatch(final Object[] nuArgs, final boolean hasParamsArg, final int startAt, final Object[] arguments) {
-            Arrays.fill(nuArgs, startAt, nuArgs.length, NIL); // we do not want any nulls leaking through
+            Arrays.fill(nuArgs, startAt, nuArgs.length, NIL); // we do not want any nulls leaking
+                                                              // through
             Object lastVal = arguments.length > 0 ? arguments[arguments.length - 1] : NIL;
             if (hasParamsArg) {
                 if (lastVal instanceof Object[] multi) {
@@ -537,7 +530,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class ResolveExtensionFunction {
         @Specialization
         public static Object resolve(Object env, Object tbl, Object key,
-                                     @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             if (!isValidKey(key)) {
                 return NIL;
             }
@@ -553,14 +546,14 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         /**
-         * We intentionally limit the indexing meta semantics here to just proxy tables in order to avoid any unwanted
-         * sideeffects when attempting a call to an extension method.
+         * We intentionally limit the indexing meta semantics here to just proxy tables in order to
+         * avoid any unwanted sideeffects when attempting a call to an extension method.
          */
         private static Object resolveWithLimitedMeta(Object indexable, Object key, DynamicObjectLibrary lib) {
             if (indexable instanceof LuaTable tbl) {
                 while (!tbl.containsKey(key, lib) &&
-                        tbl.hasMetatable() &&
-                        tbl.getMetatable().readHashValue("__index", lib) instanceof LuaTable mmtbl) {
+                                tbl.hasMetatable() &&
+                                tbl.getMetatable().readHashValue("__index", lib) instanceof LuaTable mmtbl) {
                     tbl = mmtbl;
                 }
                 return tbl.readHashValue(key, lib);
@@ -782,7 +775,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
                 throw lError("attempt to perform bitwise operation on a %s value",
-                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
+                                luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -817,7 +810,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
                 throw lError("attempt to perform bitwise operation on a %s value",
-                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
+                                luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -852,7 +845,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
                 throw lError("attempt to perform bitwise operation on a %s value",
-                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
+                                luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -887,7 +880,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
                 throw lError("attempt to perform bitwise operation on a %s value",
-                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
+                                luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -922,7 +915,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                 return adjustToOneValue(FunctionCall.doGeneral(callable, left, right));
             } else {
                 throw lError("attempt to perform bitwise operation on a %s value",
-                        luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
+                                luaTypeOf(left instanceof Long || left instanceof Double dl && isIntCoercible(dl) ? right : left));
             }
         }
     }
@@ -1415,7 +1408,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class Len {
         @Specialization(guards = "noMeta(tbl, metaLib)")
         public static long doTable(LuaTable tbl,
-                                   @CachedLibrary(limit = "1") DynamicObjectLibrary metaLib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary metaLib) {
             return tbl.luaLength();
         }
 
@@ -1465,7 +1458,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class RawTableStore {
         @Specialization
         public static void doTable(String errorMsg, LuaTable tbl, Object key, Object val,
-                                   @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             tbl.writeHashEntry(key, val, lib);
         }
 
@@ -1480,7 +1473,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class RawTableAccess {
         @Specialization
         public static Object doTable(String errorMsg, LuaTable tbl, Object key,
-                                     @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             return tbl.readHashValue(tryCoerceKey(key), lib);
         }
 
@@ -1495,20 +1488,20 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     public static final class IndexedStore {
         @Specialization(guards = {"key != NIL.asObj()", "!isNaN(key)", "isNoOverload(table, key, lib)"})
         public static void doDefault(LuaTable table, Object key, Object value,
-                                     @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
             table.writeHashEntry(key, value, lib);
         }
 
         @Specialization(guards = {"key != NIL.asObj()", "!isNaN(key)", "isTableOverload(indexable, key, lib)"})
         public static void doTableOverload(LuaMetaObject indexable, Object key, Object value,
-                                           @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
             LuaTable tbl = resolveTable(indexable, key, lib);
             tbl.writeHashEntry(key, value, lib);
         }
 
         @Specialization(guards = {"key == NIL.asObj() || isNaN(key)", "!isCallOverload(indexable, key, lib)"})
         public static void doKeyError(LuaMetaObject indexable, Object key, Object value,
-                                      @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             if (key == NIL) {
                 throw lError("table index is nil");
             } else {
@@ -1518,7 +1511,7 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
         @Specialization(guards = "isCallOverload(indexable, key, lib)")
         public static void doOverload(LuaMetaObject indexable, Object key, Object value,
-                                      @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             resolveCall(indexable, key, lib).call(indexable, key, value);
         }
 
@@ -1580,7 +1573,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                     return boundaryIsCallOverload(innerTable, key, lib);
                 }
             } else {
-                // we are for sure calling this value if it is not nil, even though this might result in an error
+                // we are for sure calling this value if it is not nil, even though this might
+                // result in an error
                 return metaObject != NIL;
             }
         }
@@ -1630,46 +1624,46 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
     @ConstantOperand(name = "errorOnTypeFail", type = boolean.class)
     public static final class IndexedAccess {
         @Specialization(guards = {
-                "key != NIL.asObj()",
-                "!isNaN(key)",
-                "isNoOverload(table, key, lib)"
+                        "key != NIL.asObj()",
+                        "!isNaN(key)",
+                        "isNoOverload(table, key, lib)"
         })
         public static Object doDefault(boolean errorOnTypeFail, LuaTable table, Object key,
-                                       @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "3") DynamicObjectLibrary lib) {
             return table.readHashValue(tryCoerceKey(key), lib);
         }
 
         @Specialization(guards = {
-                "key != NIL.asObj()",
-                "!isNaN(key)",
-                "!isNoOverload(indexable, key, lib)",
-                "isTableOverload(indexable, key, lib)",
-                "proto == resolveTable(indexable, key, lib)"
+                        "key != NIL.asObj()",
+                        "!isNaN(key)",
+                        "!isNoOverload(indexable, key, lib)",
+                        "isTableOverload(indexable, key, lib)",
+                        "proto == resolveTable(indexable, key, lib)"
         })
         public static Object doTableOverloadCached(boolean errorOnTypeFail, LuaMetaObject indexable, Object key,
-                                                   @CachedLibrary(limit = "1") DynamicObjectLibrary lib,
-                                                   @Cached("resolveTable(indexable, key, lib)") LuaTable proto) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib,
+                        @Cached("resolveTable(indexable, key, lib)") LuaTable proto) {
             return proto.readHashValue(tryCoerceKey(key), lib);
         }
 
         @Specialization(guards = {
-                "key != NIL.asObj()",
-                "!isNaN(key)",
-                "!isNoOverload(indexable, key, lib)",
-                "isTableOverload(indexable, key, lib)",
+                        "key != NIL.asObj()",
+                        "!isNaN(key)",
+                        "!isNoOverload(indexable, key, lib)",
+                        "isTableOverload(indexable, key, lib)",
         }, replaces = "doTableOverloadCached")
         public static Object doTableOverload(boolean errorOnTypeFail, LuaMetaObject indexable, Object key,
-                                             @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             LuaTable tbl = resolveTable(indexable, key, lib);
             return tbl.readHashValue(tryCoerceKey(key), lib);
         }
 
         @Specialization(guards = {
-                "key == NIL.asObj() || isNaN(key)",
-                "isNoOverload(indexable, key, lib) || !isCallOverload(indexable, key, lib)"
+                        "key == NIL.asObj() || isNaN(key)",
+                        "isNoOverload(indexable, key, lib) || !isCallOverload(indexable, key, lib)"
         })
         public static Object doKeyError(boolean errorOnTypeFail, LuaMetaObject indexable, Object key,
-                                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             if (key == NIL) {
                 throw lError("table index is nil");
             } else {
@@ -1678,11 +1672,11 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
         }
 
         @Specialization(guards = {
-                "!isNoOverload(indexable, key, lib)",
-                "isCallOverload(indexable, key, lib)"
+                        "!isNoOverload(indexable, key, lib)",
+                        "isCallOverload(indexable, key, lib)"
         })
         public static Object doOverload(boolean errorOnTypeFail, LuaMetaObject indexable, Object key,
-                                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
+                        @CachedLibrary(limit = "1") DynamicObjectLibrary lib) {
             Object result = resolveCall(indexable, key, lib).call(indexable, key);
             if (result instanceof Object[] array) {
                 return array.length > 0 ? array[0] : NIL;
@@ -1752,7 +1746,8 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
                     return boundaryIsCallOverload(innerTable, key, lib);
                 }
             } else {
-                // we are for sure calling this value if it is not nil, even though this might result in an error
+                // we are for sure calling this value if it is not nil, even though this might
+                // result in an error
                 return metaObject != NIL;
             }
         }

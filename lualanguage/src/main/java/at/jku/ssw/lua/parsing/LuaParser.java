@@ -1,19 +1,19 @@
 package at.jku.ssw.lua.parsing;
 
-import at.jku.ssw.lua.ast.AST;
-import at.jku.ssw.lua.ast.AST.*;
-import at.jku.ssw.lua.parsing.LocalVariable.LocalVariableAccessor;
-import at.jku.ssw.lua.utils.Triple;
-import at.jku.ssw.lua.utils.Tuple;
+import static at.jku.ssw.lua.parsing.LuaLexer.STARTING_POS;
+import static at.jku.ssw.lua.parsing.TokenType.*;
+import static at.jku.ssw.lua.utils.Singletons.EMPTY_LOCAL_ACCESSOR_ARRAY;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Stack;
 
-import static at.jku.ssw.lua.parsing.LuaLexer.STARTING_POS;
-import static at.jku.ssw.lua.parsing.TokenType.*;
-import static at.jku.ssw.lua.utils.Singletons.EMPTY_LOCAL_ACCESSOR_ARRAY;
+import at.jku.ssw.lua.ast.AST;
+import at.jku.ssw.lua.ast.AST.*;
+import at.jku.ssw.lua.parsing.LocalVariable.LocalVariableAccessor;
+import at.jku.ssw.lua.utils.Triple;
+import at.jku.ssw.lua.utils.Tuple;
 
 public final class LuaParser {
     private final SymbolTable symTab;
@@ -28,9 +28,11 @@ public final class LuaParser {
         lexer = new LuaLexer(input);
     }
 
-    // =================================================================================================================
-    //           UTIL METHODS        UTIL METHODS        UTIL METHODS        UTIL METHODS        UTIL METHODS
-    // =================================================================================================================
+    /*-
+     * =================================================================================================================
+     *           UTIL METHODS        UTIL METHODS        UTIL METHODS        UTIL METHODS        UTIL METHODS
+     * =================================================================================================================
+     */
 
     private void check(TokenType type) {
         if (ltok != type) {
@@ -68,9 +70,11 @@ public final class LuaParser {
         }
     }
 
-    // =================================================================================================================
-    //    PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING
-    // =================================================================================================================
+    /*-
+     * =================================================================================================================
+     *    PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING   PARSING
+     * =================================================================================================================
+     */
 
     public AST parse() throws LuaParsingException {
         cur = null;
@@ -87,7 +91,7 @@ public final class LuaParser {
         symTab.closeFunctionScope(arguments, null);
         check(EOF);
         return new FunctionDefNode(new Position(0, 0, 0), true,
-                EMPTY_LOCAL_ACCESSOR_ARRAY, true, arguments.toArray(LocalVariableAccessor[]::new), block);
+                        EMPTY_LOCAL_ACCESSOR_ARRAY, true, arguments.toArray(LocalVariableAccessor[]::new), block);
     }
 
     private AST Block() {
@@ -126,7 +130,8 @@ public final class LuaParser {
         }
     }
 
-    private static final EnumSet<TokenType> STAT_START = EnumSet.of(SEMICOLON, IDENT, LPAR, DCOLON, BREAK, GOTO, DO, WHILE, REPEAT, IF, FOR, FUNCTION, LOCAL, NIL, FALSE, TRUE, NUMERAL, LITERAL_STRING, LBRAC);
+    private static final EnumSet<TokenType> STAT_START = EnumSet.of(SEMICOLON, IDENT, LPAR, DCOLON, BREAK, GOTO, DO, WHILE, REPEAT, IF, FOR, FUNCTION, LOCAL, NIL, FALSE, TRUE, NUMERAL, LITERAL_STRING,
+                    LBRAC);
 
     private AST Stat() {
         AST statement;
@@ -189,9 +194,9 @@ public final class LuaParser {
                 var breakLabelBox = new SymbolTable.JumpLabel[1];
                 symTab.closeLoopScope(breakLabelBox); // close loop scope
                 statement = new WhileNode(_pos,
-                        ConstantNode.ofBoolean(_pos, true),
-                        BlockNode.append(body, new IfNode(exitPos, exitCond, new GotoNode(exitPos, breakLabelBox[0]))),
-                        breakLabelBox[0]);
+                                ConstantNode.ofBoolean(_pos, true),
+                                BlockNode.append(body, new IfNode(exitPos, exitCond, new GotoNode(exitPos, breakLabelBox[0]))),
+                                breakLabelBox[0]);
             }
             case IF -> {
                 scan();
@@ -290,45 +295,46 @@ public final class LuaParser {
                      */
 
                     statement = new BlockNode(_pos, true,
-                            new LocalDeclarationNode(_pos, _internalControl),
-                            new LocalDeclarationNode(_pos, _upperBound),
-                            new LocalDeclarationNode(_pos, _step),
-                            new AssignmentNode(_pos,
-                                    new LocalAccessNode(_pos, _internalControl),
-                                    new ToNumberOrFailNode(_pos, initialValue, "Bad 'for' initial value (number expected, got %s)")),
-                            new AssignmentNode(_pos,
-                                    new LocalAccessNode(_pos, _upperBound),
-                                    new ToNumberOrFailNode(_pos, upperBound, "Bad 'for' limit (number expected, got %s)")),
-                            new AssignmentNode(_pos,
-                                    new LocalAccessNode(_pos, _step),
-                                    new ToNumberOrFailNode(_pos, step, "Bad 'for' step (number expected, got %s)")),
-                            new IfNode(_pos,
-                                    new BinaryOperationNode(_pos, EQ,
-                                            new LocalAccessNode(_pos, _step),
-                                            ConstantNode.ofInteger(_pos, 0)),
-                                    new ErrorNode(_pos, ConstantNode.ofString(_pos, "'for' step is zero"))),
-                            new WhileNode(_pos,
-                                    new OrNode(_pos,
-                                            new AndNode(_pos,
-                                                    new BinaryOperationNode(_pos, LT,
-                                                            ConstantNode.ofInteger(_pos, 0),
-                                                            new LocalAccessNode(_pos, _step)),
-                                                    new BinaryOperationNode(_pos, LE,
-                                                            new LocalAccessNode(_pos, _internalControl),
-                                                            new LocalAccessNode(_pos, _upperBound))),
-                                            new AndNode(_pos,
-                                                    new BinaryOperationNode(_pos, LT,
-                                                            new LocalAccessNode(_pos, _step),
-                                                            ConstantNode.ofInteger(_pos, 0)),
-                                                    new BinaryOperationNode(_pos, LE,
-                                                            new LocalAccessNode(_pos, _upperBound),
-                                                            new LocalAccessNode(_pos, _internalControl)))),
-                                    new BlockNode(_pos, true,
-                                            new LocalDeclarationNode(ctrlToken.pos(), actualCtrlVar),
-                                            new AssignmentNode(ctrlToken.pos(), new LocalAccessNode(ctrlToken.pos(), actualCtrlVar), new LocalAccessNode(ctrlToken.pos(), _internalControl)),
-                                            new BlockNode(bpos, true, body),
-                                            new ForStepNode(cur.pos(), _internalControl, _step, breakLabelBox[0])),
-                                    breakLabelBox[0]));
+                                    new LocalDeclarationNode(_pos, _internalControl),
+                                    new LocalDeclarationNode(_pos, _upperBound),
+                                    new LocalDeclarationNode(_pos, _step),
+                                    new AssignmentNode(_pos,
+                                                    new LocalAccessNode(_pos, _internalControl),
+                                                    new ToNumberOrFailNode(_pos, initialValue, "Bad 'for' initial value (number expected, got %s)")),
+                                    new AssignmentNode(_pos,
+                                                    new LocalAccessNode(_pos, _upperBound),
+                                                    new ToNumberOrFailNode(_pos, upperBound, "Bad 'for' limit (number expected, got %s)")),
+                                    new AssignmentNode(_pos,
+                                                    new LocalAccessNode(_pos, _step),
+                                                    new ToNumberOrFailNode(_pos, step, "Bad 'for' step (number expected, got %s)")),
+                                    new IfNode(_pos,
+                                                    new BinaryOperationNode(_pos, EQ,
+                                                                    new LocalAccessNode(_pos, _step),
+                                                                    ConstantNode.ofInteger(_pos, 0)),
+                                                    new ErrorNode(_pos, ConstantNode.ofString(_pos, "'for' step is zero"))),
+                                    new WhileNode(_pos,
+                                                    new OrNode(_pos,
+                                                                    new AndNode(_pos,
+                                                                                    new BinaryOperationNode(_pos, LT,
+                                                                                                    ConstantNode.ofInteger(_pos, 0),
+                                                                                                    new LocalAccessNode(_pos, _step)),
+                                                                                    new BinaryOperationNode(_pos, LE,
+                                                                                                    new LocalAccessNode(_pos, _internalControl),
+                                                                                                    new LocalAccessNode(_pos, _upperBound))),
+                                                                    new AndNode(_pos,
+                                                                                    new BinaryOperationNode(_pos, LT,
+                                                                                                    new LocalAccessNode(_pos, _step),
+                                                                                                    ConstantNode.ofInteger(_pos, 0)),
+                                                                                    new BinaryOperationNode(_pos, LE,
+                                                                                                    new LocalAccessNode(_pos, _upperBound),
+                                                                                                    new LocalAccessNode(_pos, _internalControl)))),
+                                                    new BlockNode(_pos, true,
+                                                                    new LocalDeclarationNode(ctrlToken.pos(), actualCtrlVar),
+                                                                    new AssignmentNode(ctrlToken.pos(), new LocalAccessNode(ctrlToken.pos(), actualCtrlVar),
+                                                                                    new LocalAccessNode(ctrlToken.pos(), _internalControl)),
+                                                                    new BlockNode(bpos, true, body),
+                                                                    new ForStepNode(cur.pos(), _internalControl, _step, breakLabelBox[0])),
+                                                    breakLabelBox[0]));
                 } else {
                     // foreach
                     var loopVarTokens = new ArrayList<Token>();
@@ -381,40 +387,41 @@ public final class LuaParser {
                     inLoopSetupAccesses[0] = new LocalAccessNode(innerSetupPos, internalControlVar);
 
                     statement = new BlockNode(_pos, true,
-                            new LocalDeclarationNode(_pos, itrFunc),
-                            new LocalDeclarationNode(_pos, state),
-                            new LocalDeclarationNode(_pos, internalControlVar),
-                            new LocalDeclarationNode(_pos, closing),
-                            new AssignmentNode(_pos,
-                                    new AST[]{
-                                            new LocalAccessNode(_pos, itrFunc),
-                                            new LocalAccessNode(_pos, state),
-                                            new LocalAccessNode(_pos, internalControlVar),
-                                            new LocalAccessNode(_pos, closing)
-                                    },
-                                    initials),
-                            new WhileNode(_pos,
-                                    ConstantNode.ofBoolean(_pos, true),
-                                    new BlockNode(innerSetupPos, true,
-                                            // TODO missing declarations here
-                                            new BlockNode(innerSetupPos, false,
-                                                    inLoopDeclarations),
-                                            new AssignmentNode(innerSetupPos,
-                                                    inLoopSetupAccesses,
-                                                    new AST[]{new FunctionCallNode(innerSetupPos,
-                                                            new LocalAccessNode(innerSetupPos, itrFunc),
-                                                            new LocalAccessNode(innerSetupPos, state),
-                                                            new LocalAccessNode(innerSetupPos, internalControlVar))}),
-                                            new IfNode(innerSetupPos,
-                                                    new BinaryOperationNode(innerSetupPos, EQ,
-                                                            inLoopSetupAccesses[0],
-                                                            ConstantNode.ofNil(innerSetupPos)),
-                                                    new GotoNode(innerSetupPos, breakLabelBox[0])),
-                                            new AssignmentNode(innerSetupPos,
-                                                    externalControl,
-                                                    inLoopSetupAccesses[0]),
-                                            body),
-                                    breakLabelBox[0]));
+                                    new LocalDeclarationNode(_pos, itrFunc),
+                                    new LocalDeclarationNode(_pos, state),
+                                    new LocalDeclarationNode(_pos, internalControlVar),
+                                    new LocalDeclarationNode(_pos, closing),
+                                    new AssignmentNode(_pos,
+                                                    new AST[]{
+                                                                    new LocalAccessNode(_pos, itrFunc),
+                                                                    new LocalAccessNode(_pos, state),
+                                                                    new LocalAccessNode(_pos, internalControlVar),
+                                                                    new LocalAccessNode(_pos, closing)
+                                                    },
+                                                    initials),
+                                    new WhileNode(_pos,
+                                                    ConstantNode.ofBoolean(_pos, true),
+                                                    new BlockNode(innerSetupPos, true,
+                                                                    // TODO missing declarations
+                                                                    // here
+                                                                    new BlockNode(innerSetupPos, false,
+                                                                                    inLoopDeclarations),
+                                                                    new AssignmentNode(innerSetupPos,
+                                                                                    inLoopSetupAccesses,
+                                                                                    new AST[]{new FunctionCallNode(innerSetupPos,
+                                                                                                    new LocalAccessNode(innerSetupPos, itrFunc),
+                                                                                                    new LocalAccessNode(innerSetupPos, state),
+                                                                                                    new LocalAccessNode(innerSetupPos, internalControlVar))}),
+                                                                    new IfNode(innerSetupPos,
+                                                                                    new BinaryOperationNode(innerSetupPos, EQ,
+                                                                                                    inLoopSetupAccesses[0],
+                                                                                                    ConstantNode.ofNil(innerSetupPos)),
+                                                                                    new GotoNode(innerSetupPos, breakLabelBox[0])),
+                                                                    new AssignmentNode(innerSetupPos,
+                                                                                    externalControl,
+                                                                                    inLoopSetupAccesses[0]),
+                                                                    body),
+                                                    breakLabelBox[0]));
                 }
             }
             case FUNCTION -> {
@@ -450,8 +457,8 @@ public final class LuaParser {
                     // insert a fake write to correctly apply upvalue capturing semantics
                     funcVar.getVariable().setWritten(namePos);
                     statement = new BlockNode(_pos, false,
-                            new LocalDeclarationNode(namePos, funcVar),
-                            new AssignmentNode(namePos, new LocalAccessNode(namePos, funcVar), function));
+                                    new LocalDeclarationNode(namePos, funcVar),
+                                    new AssignmentNode(namePos, new LocalAccessNode(namePos, funcVar), function));
                 } else {
                     check(IDENT);
                     var localList = new ArrayList<Tuple<Token, Integer>>();
@@ -517,7 +524,8 @@ public final class LuaParser {
         return rVal;
     }
 
-    // private static final EnumSet<TokenType> DEREF_OR_FUNCCALL_START = EnumSet.of(LBRAK, DOT, COLON, LPAR, LITERAL_STRING, LBRAC);
+    // private static final EnumSet<TokenType> DEREF_OR_FUNCCALL_START = EnumSet.of(LBRAK, DOT,
+    // COLON, LPAR, LITERAL_STRING, LBRAC);
 
     private AST StatExp() {
         AST result;
@@ -540,8 +548,7 @@ public final class LuaParser {
             scan();
             result = OopFuncCall(ConstantNode.of(cur));
         }
-        loop:
-        for (; ; ) {
+        loop: for (;;) {
             switch (ltok) {
                 case LBRAK, DOT -> result = DeRef(result);
                 case COLON, LPAR, LITERAL_STRING, LBRAC -> result = FuncCall(result);
@@ -567,7 +574,8 @@ public final class LuaParser {
             result = new AssignmentNode(apos, assignTargets.toArray(AST[]::new), expressions);
         } else {
             if (result instanceof AdjustNumberOfValuesNode adjustNode && (adjustNode.multivalue() instanceof FunctionCallNode || adjustNode.multivalue() instanceof OopCallNode)) {
-                // if a function call is a statement, we drop the return values instead of pruning them
+                // if a function call is a statement, we drop the return values instead of pruning
+                // them
                 result = new AdjustNumberOfValuesNode(0, adjustNode.multivalue());
             } else {
                 throw new LuaParsingException(cur.pos(), "(At %s) Expected <%s>, got <%s>".formatted(cur.pos(), EQ.rep, cur.type().rep));
@@ -581,8 +589,7 @@ public final class LuaParser {
             AST result = OopCallableLiteral();
             if (ltok == COLON) {
                 result = OopFuncCall(result);
-                loop:
-                for (; ; ) {
+                loop: for (;;) {
                     switch (ltok) {
                         case LBRAK, DOT -> result = DeRef(result);
                         case COLON, LPAR, LITERAL_STRING, LBRAC -> result = FuncCall(result);
@@ -610,8 +617,7 @@ public final class LuaParser {
             check(IDENT);
             result = genAccess(cur.pos(), symTab.findLocal(cur.stVal()), cur.stVal());
         }
-        loop:
-        for (; ; ) {
+        loop: for (;;) {
             switch (ltok) {
                 case LBRAK, DOT -> result = DeRef(result);
                 case COLON, LPAR, LITERAL_STRING, LBRAC -> result = FuncCall(result);
@@ -651,8 +657,8 @@ public final class LuaParser {
         // _ENV is passed for type extension functions on OOP calls
         // per default, return values are adjusted to 1; this may be stripped later
         return new AdjustNumberOfValuesNode(1, object == null
-                ? new FunctionCallNode(pos, func, args)
-                : new OopCallNode(pos, getEnv(pos), object, func, args));
+                        ? new FunctionCallNode(pos, func, args)
+                        : new OopCallNode(pos, getEnv(pos), object, func, args));
     }
 
     private AST OopFuncCall(AST object) {
@@ -664,7 +670,7 @@ public final class LuaParser {
         AST[] args = Args();
         // _ENV is passed for type extension functions on OOP calls
         return new AdjustNumberOfValuesNode(pos, 1,
-                new OopCallNode(pos, getEnv(pos), object, callable, args));
+                        new OopCallNode(pos, getEnv(pos), object, callable, args));
     }
 
     private AST[] ExpList() {
@@ -684,7 +690,7 @@ public final class LuaParser {
     }
 
     private static final EnumSet<TokenType> EXP_START = EnumSet.of(NIL, FALSE, TRUE, NUMERAL, LITERAL_STRING, TDOT,
-            FUNCTION, LPAR, IDENT, NOT, HASH, SUB, BXOR, LBRAC);
+                    FUNCTION, LPAR, IDENT, NOT, HASH, SUB, BXOR, LBRAC);
 
     private AST Exp() {
         // or
@@ -713,8 +719,7 @@ public final class LuaParser {
     private AST BinOp2() {
         // < > <= >= ~= ==
         AST result = BinOp3();
-        loop:
-        for (; ; ) {
+        loop: for (;;) {
             Position opPos = la.pos();
             switch (ltok) {
                 case LT, GT, LE, GE -> {
@@ -808,7 +813,7 @@ public final class LuaParser {
     private AST BinOp8() {
         // + -
         AST result = BinOp9();
-        for (; ; ) {
+        for (;;) {
             if (ltok == ADD || ltok == SUB) {
                 var op = ltok;
                 scan();
@@ -825,8 +830,7 @@ public final class LuaParser {
     private AST BinOp9() {
         // * / // %
         AST result = UnOp();
-        loop:
-        for (; ; ) {
+        loop: for (;;) {
             switch (ltok) {
                 case MULT, DIV, FDIV, MOD -> {
                     var op = ltok;
@@ -846,8 +850,7 @@ public final class LuaParser {
     private AST UnOp() {
         // not # - ~
         var opList = new Stack<Tuple<Position, TokenType>>();
-        loop:
-        for (; ; ) {
+        loop: for (;;) {
             switch (ltok) {
                 case NOT, HASH, SUB, BXOR -> {
                     opList.push(new Tuple<>(la.pos(), ltok));
@@ -945,7 +948,7 @@ public final class LuaParser {
         symTab.closeFunctionScope(arguments, captures);
         check(END);
         return new FunctionDefNode(_pos, false, captures.toArray(LocalVariableAccessor[]::new),
-                hasParamsArg, arguments.toArray(LocalVariableAccessor[]::new), body);
+                        hasParamsArg, arguments.toArray(LocalVariableAccessor[]::new), body);
     }
 
     private ArrayList<Token> ParList() {
@@ -970,8 +973,7 @@ public final class LuaParser {
         return parameters;
     }
 
-    @SuppressWarnings("unused")
-    private static final EnumSet<TokenType> ARGS_START = EnumSet.of(LPAR, LITERAL_STRING, LBRAC);
+    @SuppressWarnings("unused") private static final EnumSet<TokenType> ARGS_START = EnumSet.of(LPAR, LITERAL_STRING, LBRAC);
 
     private AST[] Args() {
         AST[] result;
@@ -1004,7 +1006,7 @@ public final class LuaParser {
         }
         // reorder so that the keyless args are last and have ascending integer indices
         var keylessList = new ArrayList<Tuple<AST, AST>>();
-        for (int i = 0; i < keyVals.size(); ) {
+        for (int i = 0; i < keyVals.size();) {
             var field = keyVals.get(i);
             if (field.x() == null) {
                 keyVals.remove(i);

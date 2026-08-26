@@ -1,6 +1,11 @@
 package at.jku.ssw.lua.types;
 
-import at.jku.ssw.lua.utils.DynObjReflectionHacks;
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+import static at.jku.ssw.lua.utils.BcOpUtils.lError;
+
+import java.util.Arrays;
+import java.util.TreeSet;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
@@ -10,11 +15,7 @@ import com.oracle.truffle.api.library.ExportMessage;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 import com.oracle.truffle.api.object.Shape;
 
-import java.util.Arrays;
-import java.util.TreeSet;
-
-import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.lError;
+import at.jku.ssw.lua.utils.DynObjReflectionHacks;
 
 @ExportLibrary(InteropLibrary.class)
 public final class LuaTable extends LuaObject {
@@ -26,22 +27,14 @@ public final class LuaTable extends LuaObject {
     private Object[] sequenceData;
     private long integerKeyCnt = 0;
 
-    @DynamicField
-    private Object _obj0;
-    @DynamicField
-    private Object _obj1;
-    @DynamicField
-    private Object _obj2;
-    @DynamicField
-    private Object _obj3;
-    @DynamicField
-    private Object _obj4;
-    @DynamicField
-    private Object _obj5;
-    @DynamicField
-    private Object _obj6;
-    @DynamicField
-    private Object _obj7;
+    @DynamicField private Object _obj0;
+    @DynamicField private Object _obj1;
+    @DynamicField private Object _obj2;
+    @DynamicField private Object _obj3;
+    @DynamicField private Object _obj4;
+    @DynamicField private Object _obj5;
+    @DynamicField private Object _obj6;
+    @DynamicField private Object _obj7;
 
     public LuaTable(Shape shape) {
         super(shape);
@@ -282,8 +275,8 @@ public final class LuaTable extends LuaObject {
                     return maybeLower.inSequence;
                 } else {
                     /*
-                     * This does not interact with a possible higher block, but it possibly closes the gap to the upper
-                     * block enough to cause it to slip into the array.
+                     * This does not interact with a possible higher block, but it possibly closes
+                     * the gap to the upper block enough to cause it to slip into the array.
                      */
                     if (maybeLower.inSequence) {
                         if (maybeHigher != null && !maybeHigher.inSequence && isCloseEnoughToBeMoved(key, maybeHigher.start)) {
@@ -314,8 +307,8 @@ public final class LuaTable extends LuaObject {
             // this does neither interact with the lower nor the upper block
             sequenceKeys.add(nuBlock);
             /*
-             * This does not interact with a possible higher block, but it possibly closes the gap to the upper block
-             * enough to cause it to slip into the array.
+             * This does not interact with a possible higher block, but it possibly closes the gap
+             * to the upper block enough to cause it to slip into the array.
              */
             if (nuBlock.inSequence) {
                 if (maybeHigher != null && isCloseEnoughToBeMoved(key, maybeHigher.start)) {
@@ -376,8 +369,8 @@ public final class LuaTable extends LuaObject {
             return false;
         }
         /*
-         * This might leak memory if we leave a large sequence array allocated even though it is not in use anymore, but
-         * that is something that can be implemented at a later date.
+         * This might leak memory if we leave a large sequence array allocated even though it is not
+         * in use anymore, but that is something that can be implemented at a later date.
          */
         if (maybeLower.end == key) {
             if (maybeLower.start == key) {
@@ -404,16 +397,14 @@ public final class LuaTable extends LuaObject {
 
     public String toFancyString() {
         var sb = new StringBuilder();
-        sb.append("LuaTable {\n  hasSequenceData=").append(sequenceData != null)
-                .append("\n  size=").append(getHashSize(DynamicObjectLibrary.getUncached()))
-                .append("\n  key-value pairs={");
+        sb.append("LuaTable {\n  hasSequenceData=").append(sequenceData != null).append("\n  size=").append(getHashSize(DynamicObjectLibrary.getUncached())).append("\n  key-value pairs={");
         var lib = DynamicObjectLibrary.getUncached();
         if (getHashSize(lib) < 1) {
             // empty table
             sb.append(" }");
         } else {
             Object curKey = NIL;
-            for (; ; ) {
+            for (;;) {
                 curKey = nextKey(curKey);
                 if (curKey == NIL) {
                     break;
@@ -474,7 +465,8 @@ public final class LuaTable extends LuaObject {
 
         @Override
         public boolean equals(Object o) {
-            if (o == null || getClass() != o.getClass()) return false;
+            if (o == null || getClass() != o.getClass())
+                return false;
             KeyBlock keyBlock = (KeyBlock) o;
             return start == keyBlock.start;
         }
@@ -482,10 +474,10 @@ public final class LuaTable extends LuaObject {
         @Override
         public String toString() {
             return "KeyBlock{" +
-                    "start=" + start +
-                    ", end=" + end +
-                    ", inSequence=" + inSequence +
-                    '}';
+                            "start=" + start +
+                            ", end=" + end +
+                            ", inSequence=" + inSequence +
+                            '}';
         }
     }
 }

@@ -1,18 +1,20 @@
 package at.jku.ssw.lua.utils;
 
-import at.jku.ssw.lua.parsing.LuaLexer;
-import at.jku.ssw.lua.parsing.LuaParsingException;
-import at.jku.ssw.lua.types.*;
+import java.util.function.DoubleSupplier;
+import java.util.function.LongSupplier;
+
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 
-import java.util.function.DoubleSupplier;
-import java.util.function.LongSupplier;
+import at.jku.ssw.lua.parsing.LuaLexer;
+import at.jku.ssw.lua.parsing.LuaParsingException;
+import at.jku.ssw.lua.types.*;
 
 public class BcOpUtils {
     public static Object resolveMetaUnary(String opMetaName, Object obj, DynamicObjectLibrary lib) {
         return obj instanceof LuaMetaObject m && m.hasMetatable() && m.getMetatable().containsKey(opMetaName, lib)
-                ? m.getMetatable().readHashValue(opMetaName, lib) : null;
+                        ? m.getMetatable().readHashValue(opMetaName, lib)
+                        : null;
     }
 
     public static Object resolveMetaBinary(String opMetaName, Object left, Object right, DynamicObjectLibrary lib) {
@@ -36,8 +38,8 @@ public class BcOpUtils {
 
     public static Object adjustToOneValue(Object multival) {
         return multival instanceof Object[] arr
-                ? arr.length > 0 ? arr[0] : null
-                : multival;
+                        ? arr.length > 0 ? arr[0] : null
+                        : multival;
     }
 
     public static boolean isTruthy(Object value) {
@@ -50,8 +52,8 @@ public class BcOpUtils {
 
     public static Number tryCoerceToNumber(Object maybeNum) {
         return maybeNum instanceof Number n ? n
-                : maybeNum instanceof String s ? coerceStringToNumber(s)
-                : null;
+                        : maybeNum instanceof String s ? coerceStringToNumber(s)
+                                        : null;
     }
 
     @CompilerDirectives.TruffleBoundary
@@ -60,13 +62,13 @@ public class BcOpUtils {
             if (maybeNum.startsWith("-")) {
                 LuaLexer.NumberParseResult res = LuaLexer.parseNumber(maybeNum.substring(1));
                 return res.lVal() == -1
-                        ? -res.dVal() // this is a double
-                        : -res.lVal(); // this is a long
+                                ? -res.dVal() // this is a double
+                                : -res.lVal(); // this is a long
             } else {
                 LuaLexer.NumberParseResult res = LuaLexer.parseNumber(maybeNum);
                 return res.lVal() == -1
-                        ? res.dVal() // this is a double
-                        : res.lVal(); // this is a long
+                                ? res.dVal() // this is a double
+                                : res.lVal(); // this is a long
             }
         } catch (LuaParsingException ignore) {
             return null;
@@ -136,7 +138,7 @@ public class BcOpUtils {
                     yield d.longValue();
                 }
                 case null, default ->
-                        throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+                    throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
             };
             case LuaNil ignored -> {
                 if (defaultVal == null) {
@@ -145,7 +147,7 @@ public class BcOpUtils {
                 yield defaultVal.getAsLong();
             }
             default ->
-                    throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+                throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
         };
     }
 
@@ -165,7 +167,7 @@ public class BcOpUtils {
                 case Long l -> l;
                 case Double d -> d;
                 case null, default ->
-                        throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+                    throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
             };
             case LuaNil ignored -> {
                 if (defaultVal == null) {
@@ -174,7 +176,7 @@ public class BcOpUtils {
                 yield defaultVal.getAsDouble();
             }
             default ->
-                    throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
+                throw LuaError.argumentError(argNo, funcName, "number expected, got %s".formatted(luaTypeOf(arg)));
         };
     }
 

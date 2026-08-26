@@ -1,17 +1,7 @@
 package at.jku.ssw.lua.stdlib;
 
-import at.jku.ssw.lua.LuaBytecodeRootNode;
-import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
-import at.jku.ssw.lua.LuaLanguage;
-import at.jku.ssw.lua.ast.LuaBytecodeParser;
-import at.jku.ssw.lua.parsing.LuaParsingException;
-import at.jku.ssw.lua.types.*;
-import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
-import com.oracle.truffle.api.TruffleStackTrace;
-import com.oracle.truffle.api.TruffleStackTraceElement;
-import com.oracle.truffle.api.bytecode.BytecodeConfig;
-import com.oracle.truffle.api.bytecode.BytecodeLocal;
-import com.oracle.truffle.api.object.DynamicObjectLibrary;
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+import static at.jku.ssw.lua.utils.BcOpUtils.*;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -20,8 +10,19 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.*;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.TruffleStackTrace;
+import com.oracle.truffle.api.TruffleStackTraceElement;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.bytecode.BytecodeLocal;
+import com.oracle.truffle.api.object.DynamicObjectLibrary;
+
+import at.jku.ssw.lua.LuaBytecodeRootNode;
+import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
+import at.jku.ssw.lua.LuaLanguage;
+import at.jku.ssw.lua.ast.LuaBytecodeParser;
+import at.jku.ssw.lua.parsing.LuaParsingException;
+import at.jku.ssw.lua.types.*;
 
 public class LGlobals {
 
@@ -216,7 +217,6 @@ public class LGlobals {
         }).getNode(0).wrapNoCaptures();
     }
 
-
     public static Object[] next(Object objTable, Object objKey) {
         if (!(objTable instanceof LuaTable tbl)) {
             throw new LuaError("bad argument #1 to 'next' (table expected, got %s)".formatted(luaTypeOf(objTable)));
@@ -226,12 +226,11 @@ public class LGlobals {
             nextKey = tbl.nextKey(objKey);
         } catch (IllegalArgumentException e) {
             // TODO look up the correct error behavior here!!!
-            throw new LuaError("bad argument #2 to 'next' (the given table does not contain the key '%s')"
-                    .formatted(tostring(objKey)));
+            throw new LuaError("bad argument #2 to 'next' (the given table does not contain the key '%s')".formatted(tostring(objKey)));
         }
         return nextKey == NIL
-                ? new Object[]{NIL, NIL}
-                : new Object[]{nextKey, tbl.readHashValue(nextKey, DynamicObjectLibrary.getUncached())};
+                        ? new Object[]{NIL, NIL}
+                        : new Object[]{nextKey, tbl.readHashValue(nextKey, DynamicObjectLibrary.getUncached())};
     }
 
     public static LuaFunction pairs_(LuaLanguage lang, LuaFunction next) {
@@ -240,16 +239,15 @@ public class LGlobals {
             b.beginReturn();
             b.beginBuiltinFunction(tbl -> {
                 if (tbl instanceof LuaMetaObject metaObj && metaObj.hasMetatable() &&
-                        metaObj.getMetatable().containsKey("__pairs", DynamicObjectLibrary.getUncached())) {
+                                metaObj.getMetatable().containsKey("__pairs", DynamicObjectLibrary.getUncached())) {
                     Object result = LuaBytecodeRootNode.FunctionCall.doGeneral(
-                            metaObj.getMetatable().readHashValue("__pairs", DynamicObjectLibrary.getUncached()),
-                            tbl
-                    );
+                                    metaObj.getMetatable().readHashValue("__pairs", DynamicObjectLibrary.getUncached()),
+                                    tbl);
                     if (result instanceof Object[] arr) {
                         return new Object[]{
-                                arr.length > 0 ? arr[0] : NIL,
-                                arr.length > 1 ? arr[1] : NIL,
-                                arr.length > 2 ? arr[2] : NIL
+                                        arr.length > 0 ? arr[0] : NIL,
+                                        arr.length > 1 ? arr[1] : NIL,
+                                        arr.length > 2 ? arr[2] : NIL
                         };
                     } else {
                         return new Object[]{result, NIL, NIL};
@@ -279,16 +277,16 @@ public class LGlobals {
     public static boolean rawequal(Object x, Object y) {
         return switch (x) {
             case Long lx -> y instanceof Long ly
-                    ? lx.longValue() == ly.longValue()
-                    : y instanceof Double dy
-                    ? lx.doubleValue() == dy.doubleValue()
-                    : false;
+                            ? lx.longValue() == ly.longValue()
+                            : y instanceof Double dy
+                                            ? lx.doubleValue() == dy.doubleValue()
+                                            : false;
             case Double dx -> y instanceof Number ny
-                    ? dx.doubleValue() == ny.doubleValue()
-                    : false;
+                            ? dx.doubleValue() == ny.doubleValue()
+                            : false;
             case String sx -> y instanceof String sy
-                    ? sx.equals(sy)
-                    : false;
+                            ? sx.equals(sy)
+                            : false;
             case null, default -> x == y;
         };
     }
@@ -378,11 +376,8 @@ public class LGlobals {
                             end
                             error("could not find module "..modname)
                         end
-                        """, customEnv)).getNode(1)
-                .setConstants(false, 1, false, customEnv, "require")
-                .wrapNoCaptures();
+                        """, customEnv)).getNode(1).setConstants(false, 1, false, customEnv, "require").wrapNoCaptures();
     }
-
 
     public static Object __internalLoad__(Object pLang, Object chunk, Object chunkname, Object mode, Object env) {
         assert env != null;
@@ -401,9 +396,8 @@ public class LGlobals {
             }
         }
         try {
-            return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, new LuaBytecodeParser(lang, "__load(" + chunkname + ")__", s, env)).getNode(0)
-                    .setConstants(false, 1, true, env, "load")
-                    .wrapNoCaptures();
+            return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, new LuaBytecodeParser(lang, "__load(" + chunkname + ")__", s, env)).getNode(0).setConstants(false, 1, true, env,
+                            "load").wrapNoCaptures();
         } catch (LuaParsingException e) {
             return new Object[]{false, e.getMessage()};
         }

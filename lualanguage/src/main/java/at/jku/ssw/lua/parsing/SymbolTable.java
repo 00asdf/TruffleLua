@@ -1,16 +1,16 @@
 package at.jku.ssw.lua.parsing;
 
-import at.jku.ssw.lua.parsing.LocalVariable.LocalVariableAccessor;
-import com.oracle.truffle.api.bytecode.BytecodeLabel;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import com.oracle.truffle.api.bytecode.BytecodeLabel;
+
+import at.jku.ssw.lua.parsing.LocalVariable.LocalVariableAccessor;
+
 public class SymbolTable {
 
     private Scope cur;
-
 
     public LocalVariableAccessor declareLocal(String name) {
         return declareLocal(name, 0);
@@ -41,9 +41,11 @@ public class SymbolTable {
         return cur.redeclaredEnv;
     }
 
-    // =================================================================================================================
-    //   SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING
-    // =================================================================================================================
+    /*-
+     * =================================================================================================================
+     *   SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING
+     * =================================================================================================================
+     */
 
     public JumpLabel resolveBreak() {
         // this method assumes that we already verified that we are in fact in a loop
@@ -68,9 +70,11 @@ public class SymbolTable {
         throw new UnsupportedOperationException("jump labels are not supported yet");
     }
 
-    // =================================================================================================================
-    //   SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING
-    // =================================================================================================================
+    /*-
+     * =================================================================================================================
+     *   SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING     SCOPE HANDLING
+     * =================================================================================================================
+     */
 
     public LocalVariableAccessor[] closeScope() {
         return closeScope(null, null, null);
@@ -127,9 +131,11 @@ public class SymbolTable {
         cur = new BlockScope(cur, true);
     }
 
-    // =================================================================================================================
-    //      SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING
-    // =================================================================================================================
+    /*-
+     * =================================================================================================================
+     *      SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING     SCOPING
+     * =================================================================================================================
+     */
 
     private static abstract sealed class Scope {
         final Scope parent;
@@ -261,9 +267,11 @@ public class SymbolTable {
         }
     }
 
-    // =================================================================================================================
-    //     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS
-    // =================================================================================================================
+    /*-
+     * =================================================================================================================
+     *     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS     DECLARED ELEMENTS
+     * =================================================================================================================
+     */
 
     public static class JumpLabel {
         public BytecodeLabel bytecodeLabel;

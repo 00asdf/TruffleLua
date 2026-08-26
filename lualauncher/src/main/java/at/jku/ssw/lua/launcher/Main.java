@@ -1,5 +1,19 @@
 package at.jku.ssw.lua.launcher;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.Value;
+
+import com.oracle.truffle.api.TruffleStackTrace;
+
 import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.parsing.LuaLexer;
@@ -9,18 +23,6 @@ import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaExitException;
 import at.jku.ssw.lua.utils.Singletons;
 import at.jku.ssw.lua.utils.Tuple;
-import com.oracle.truffle.api.TruffleStackTrace;
-import org.graalvm.polyglot.Context;
-import org.graalvm.polyglot.PolyglotException;
-import org.graalvm.polyglot.Value;
-
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.stream.Collectors;
 
 public class Main {
 
@@ -50,8 +52,7 @@ public class Main {
             realArgs = EMPTY_STRING_ARRAY;
         } else {
             int i;
-            argParsing:
-            for (i = 0; i < args.length; i++) {
+            argParsing: for (i = 0; i < args.length; i++) {
                 String arg = args[i];
                 switch (arg) {
                     case "-e" -> {
@@ -186,9 +187,10 @@ public class Main {
                 var exec = toExecute.get(i);
                 try {
                     LuaLanguage.eval(ctx, exec.x(), exec.y(), i < toExecute.size() - 1
-                            ? Singletons.EMPTY_OBJ_ARRAY // this is a pre-script thing, do not pass args
-                            : new Object[]{realArgs} // this is the main script, pass all the arguments
-                    );
+                                    // this is a pre-script thing, do not pass args
+                                    ? Singletons.EMPTY_OBJ_ARRAY
+                                    // this is the main script, pass all the arguments
+                                    : new Object[]{realArgs});
                 } catch (PolyglotException e) {
                     e.printStackTrace();
                     Value guestThrow = e.getGuestObject();
@@ -198,8 +200,8 @@ public class Main {
                             // TODO conform to -W
                             // TODO prettify stacktrace
                             System.err.println("LuaError: %s\n%s".formatted(
-                                    LGlobals.tostring(error.msg),
-                                    semiNiceTruffleStackFormat(error)));
+                                            LGlobals.tostring(error.msg),
+                                            semiNiceTruffleStackFormat(error)));
                             System.exit(1);
                         } else if (actualException instanceof LuaExitException exit) {
                             // this is a normal exit, we quit executing
@@ -211,7 +213,8 @@ public class Main {
                 }
             }
 
-            // TODO interactive execution (somehow hook into the parser to parse statements incrementally)
+            // TODO interactive execution (somehow hook into the parser to parse statements
+            // incrementally)
             if (interactive) {
                 throw new UnsupportedOperationException("interactive execution is not yet supported");
             }
@@ -252,9 +255,7 @@ public class Main {
     }
 
     public static String semiNiceTruffleStackFormat(Throwable error) {
-        return TruffleStackTrace.getStackTrace(error).stream()
-                .filter(e -> e.getTarget().getRootNode() instanceof LuaBytecodeRootNode)
-                .map(e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + (PRINT_NODE_IN_STACKTRACE ? " := " + e : ""))
-                .collect(Collectors.joining("\n"));
+        return TruffleStackTrace.getStackTrace(error).stream().filter(e -> e.getTarget().getRootNode() instanceof LuaBytecodeRootNode).map(
+                        e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + (PRINT_NODE_IN_STACKTRACE ? " := " + e : "")).collect(Collectors.joining("\n"));
     }
 }

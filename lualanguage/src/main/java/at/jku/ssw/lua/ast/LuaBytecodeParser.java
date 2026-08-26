@@ -1,5 +1,13 @@
 package at.jku.ssw.lua.ast;
 
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+
+import java.util.Stack;
+
+import com.oracle.truffle.api.bytecode.BytecodeLabel;
+import com.oracle.truffle.api.bytecode.BytecodeLocal;
+import com.oracle.truffle.api.bytecode.BytecodeParser;
+
 import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
 import at.jku.ssw.lua.LuaLanguage;
@@ -13,13 +21,6 @@ import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaMetaObject;
 import at.jku.ssw.lua.types.UpvalueBox;
 import at.jku.ssw.lua.utils.Tuple;
-import com.oracle.truffle.api.bytecode.BytecodeLabel;
-import com.oracle.truffle.api.bytecode.BytecodeLocal;
-import com.oracle.truffle.api.bytecode.BytecodeParser;
-
-import java.util.Stack;
-
-import static at.jku.ssw.lua.types.LuaNil.NIL;
 
 public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.Builder> {
 
@@ -89,9 +90,10 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             rootContext.pop();
             String internalFuncName = "%s %s".formatted(sourceName, functionDefNode.pos().sourcePos());
             LuaBytecodeRootNode lFunc = b.endRoot().setConstants(functionDefNode.captures().length > 0,
-                    functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, "__generated.by.parser__ - " + internalFuncName);
+                            functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, "__generated.by.parser__ - " + internalFuncName);
             if (!functionDefNode.isChunk()) {
-                // if this is not the root function, we create a closure and put it on the operand stack
+                // if this is not the root function, we create a closure and put it on the operand
+                // stack
                 b.beginCreateClosure();
                 b.emitLoadConstant(lFunc);
                 // load variables to capture without unboxing
@@ -126,8 +128,8 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                 var toClose = bctx.toClose;
                 while (!toClose.isEmpty()) {
                     var closableVar = toClose.pop();
-                    // declaration of a closable value opens a try-finally and a block because try-finally only takes a
-                    // singular child node
+                    // declaration of a closable value opens a try-finally and a block because
+                    // try-finally only takes a singular child node
                     b.endBlock();
                     b.beginBlock(); // catch
                     emitClose(closableVar, true);
@@ -248,8 +250,8 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             if (locations.length == 1) {
                 // prepare the assignment
                 LocalVariableAccessor local = locations[0] instanceof LocalAccessNode localAccess
-                        ? localAccess.local()
-                        : null;
+                                ? localAccess.local()
+                                : null;
                 if (local != null) {
                     beginStoreLuaLocal(local);
                 } else {
@@ -297,7 +299,8 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                     }
                 }
                 if (containsNonLocalStore) {
-                    // mixed locals and table assignments, here we need 2 stashes, one for table prep and one for values
+                    // mixed locals and table assignments, here we need 2 stashes, one for table
+                    // prep and one for values
                     b.beginBlock();
                     // create temporary stashes
                     BytecodeLocal tblPrepStash = b.createLocal();
@@ -787,7 +790,8 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
         }
 
         private boolean canBeMultiValue(AST node) {
-            return node instanceof FunctionCallNode || node instanceof LocalAccessNode l && l.local().getVariable().name.equals("...") || node instanceof AdjustNumberOfValuesNode adjust && adjust.requested() != 1;
+            return node instanceof FunctionCallNode || node instanceof LocalAccessNode l && l.local().getVariable().name.equals("...") ||
+                            node instanceof AdjustNumberOfValuesNode adjust && adjust.requested() != 1;
         }
 
         private static final class RootContext {

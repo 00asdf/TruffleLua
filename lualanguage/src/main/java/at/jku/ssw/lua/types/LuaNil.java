@@ -1,12 +1,13 @@
 package at.jku.ssw.lua.types;
 
-import at.jku.ssw.lua.LuaLanguage;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 import com.oracle.truffle.api.utilities.TriState;
+
+import at.jku.ssw.lua.LuaLanguage;
 
 @ExportLibrary(InteropLibrary.class)
 public class LuaNil implements TruffleObject {

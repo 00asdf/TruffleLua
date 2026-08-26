@@ -1,18 +1,20 @@
 package at.jku.ssw.lua.stdlib;
 
-import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
-import at.jku.ssw.lua.LuaLanguage;
-import at.jku.ssw.lua.types.LuaError;
-import at.jku.ssw.lua.types.LuaFunction;
-import com.oracle.truffle.api.bytecode.BytecodeConfig;
-import com.oracle.truffle.api.bytecode.BytecodeLocal;
-import org.apache.commons.rng.core.source64.XoShiRo256StarStar;
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+import static at.jku.ssw.lua.utils.BcOpUtils.*;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 
-import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.*;
+import org.apache.commons.rng.core.source64.XoShiRo256StarStar;
+
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.bytecode.BytecodeLocal;
+
+import at.jku.ssw.lua.LuaBytecodeRootNodeGen;
+import at.jku.ssw.lua.LuaLanguage;
+import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaFunction;
 
 public class LMath {
 
@@ -136,7 +138,6 @@ public class LMath {
     public static double sqrt(Object x) {
         return Math.sqrt(extractDoubleArg(x, 1, "sqrt"));
     }
-
 
     private static LuaFunction createMinMax(LuaLanguage lang, boolean isMin) {
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {

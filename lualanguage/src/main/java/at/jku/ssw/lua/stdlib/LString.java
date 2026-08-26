@@ -1,10 +1,7 @@
 package at.jku.ssw.lua.stdlib;
 
-import at.jku.ssw.lua.parsing.LuaLexer;
-import at.jku.ssw.lua.parsing.LuaParsingException;
-import at.jku.ssw.lua.types.LuaError;
-import at.jku.ssw.lua.types.LuaNil;
-import com.oracle.truffle.api.CompilerDirectives;
+import static at.jku.ssw.lua.types.LuaNil.NIL;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 import java.util.ArrayList;
 import java.util.IllegalFormatException;
@@ -12,8 +9,12 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
+import com.oracle.truffle.api.CompilerDirectives;
+
+import at.jku.ssw.lua.parsing.LuaLexer;
+import at.jku.ssw.lua.parsing.LuaParsingException;
+import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaNil;
 
 public class LString {
 
@@ -48,49 +49,49 @@ public class LString {
                         continue;
                     }
                     case "b" ->
-                            nativeFmtArgs.add(toDistribute instanceof Boolean ? toDistribute : toDistribute != null);
+                        nativeFmtArgs.add(toDistribute instanceof Boolean ? toDistribute : toDistribute != null);
                     case "c", "d", "o", "x" ->
                         // must be int coercible
-                            nativeFmtArgs.add(switch (toDistribute) {
-                                case Long l -> l;
-                                case Double d when d.longValue() == d.doubleValue() -> d.longValue();
-                                case String s -> {
-                                    try {
-                                        boolean isNegative = s.startsWith("-");
-                                        var result = LuaLexer.parseNumber(isNegative ? s.substring(1) : s);
-                                        if (result.lVal() == -1) {
-                                            throw new LuaParsingException(LuaLexer.STARTING_POS, "not an integer");
-                                        }
-                                        long num = result.lVal();
-                                        if (isNegative) {
-                                            num = -num;
-                                        }
-                                        yield num;
-                                    } catch (LuaParsingException ignore) {
-                                        throw new LuaError("bad argument #%d to 'format' (number has no integer representation)".formatted(i + 2));
+                        nativeFmtArgs.add(switch (toDistribute) {
+                            case Long l -> l;
+                            case Double d when d.longValue() == d.doubleValue() -> d.longValue();
+                            case String s -> {
+                                try {
+                                    boolean isNegative = s.startsWith("-");
+                                    var result = LuaLexer.parseNumber(isNegative ? s.substring(1) : s);
+                                    if (result.lVal() == -1) {
+                                        throw new LuaParsingException(LuaLexer.STARTING_POS, "not an integer");
                                     }
+                                    long num = result.lVal();
+                                    if (isNegative) {
+                                        num = -num;
+                                    }
+                                    yield num;
+                                } catch (LuaParsingException ignore) {
+                                    throw new LuaError("bad argument #%d to 'format' (number has no integer representation)".formatted(i + 2));
                                 }
-                                default ->
-                                        throw new LuaError("bad argument #%d to 'format' (number has no integer representation)".formatted(i + 2));
-                            });
+                            }
+                            default ->
+                                throw new LuaError("bad argument #%d to 'format' (number has no integer representation)".formatted(i + 2));
+                        });
                     case "e", "f", "g", "a" ->
                         // must be number coercible
-                            nativeFmtArgs.add(switch (toDistribute) {
-                                case Number n -> n;
-                                case String s -> {
-                                    try {
-                                        boolean isNegative = s.startsWith("-");
-                                        var result = LuaLexer.parseNumber(isNegative ? s.substring(1) : s);
-                                        yield result.lVal() == -1
-                                                ? isNegative ? -result.dVal() : result.dVal()
-                                                : isNegative ? -result.lVal() : result.lVal();
-                                    } catch (LuaParsingException ignore) {
-                                        throw new LuaError("bad argument #%d to 'format' (number has no number representation)".formatted(i + 2));
-                                    }
+                        nativeFmtArgs.add(switch (toDistribute) {
+                            case Number n -> n;
+                            case String s -> {
+                                try {
+                                    boolean isNegative = s.startsWith("-");
+                                    var result = LuaLexer.parseNumber(isNegative ? s.substring(1) : s);
+                                    yield result.lVal() == -1
+                                                    ? isNegative ? -result.dVal() : result.dVal()
+                                                    : isNegative ? -result.lVal() : result.lVal();
+                                } catch (LuaParsingException ignore) {
+                                    throw new LuaError("bad argument #%d to 'format' (number has no number representation)".formatted(i + 2));
                                 }
-                                default ->
-                                        throw new LuaError("bad argument #%d to 'format' (number has no number representation)".formatted(i + 2));
-                            });
+                            }
+                            default ->
+                                throw new LuaError("bad argument #%d to 'format' (number has no number representation)".formatted(i + 2));
+                        });
                     case "q" -> {
                         // this is a lua special formatter
                         if (matcher.group(1) != null || matcher.group(2) != null || matcher.group(3) != null || matcher.group(4) != null || matcher.group(5) != null) {
@@ -160,9 +161,7 @@ public class LString {
                             case LuaNil ignored -> "nil";
                             case String s ->
                                 // do the necessary escapes
-                                    s.replaceAll("\\\\", "\\\\")
-                                            .replaceAll("\n", "\\\n")
-                                            .replaceAll("\"", "\\\"");
+                                s.replaceAll("\\\\", "\\\\").replaceAll("\n", "\\\n").replaceAll("\"", "\\\"");
                             case Double d -> {
                                 if (d.isNaN()) {
                                     yield "NaN";
@@ -176,10 +175,10 @@ public class LString {
                                 long mantissa = bits & ((1L << 52) - 1);
                                 long exponent = ((bits >>> 52) & ((1 << 11) - 1)) - 1023;
                                 yield "%s0X1.%sP%s%s".formatted(
-                                        bits < 0 ? "-" : "", // sign
-                                        Long.toHexString(mantissa), // mantissa
-                                        exponent < 0 ? "-" : "", // exponent sign
-                                        Long.toHexString(Math.abs(exponent)) // exponent
+                                                bits < 0 ? "-" : "", // sign
+                                                Long.toHexString(mantissa), // mantissa
+                                                exponent < 0 ? "-" : "", // exponent sign
+                                                Long.toHexString(Math.abs(exponent)) // exponent
                                 );
                             }
                             case Object o -> LGlobals.tostring(o);
@@ -239,7 +238,6 @@ public class LString {
             return s.substring(i - 1, j);
         }
     }
-
 
     private static String smartReplace(String text, Pattern pattern, Function<Matcher, String> match) {
         int lastIndex = 0;
