@@ -11,7 +11,7 @@ import com.oracle.truffle.api.object.DynamicObject;
 
 public final class DynObjReflectionHacks {
     private static final Class<?> TRIE_PROPERTY_MAP_CLASS;
-    private static final Class<?> SHAPE_IMPL_CLASS;
+    private static final Class<?> SHAPE_CLASS;
 
     private static final MethodHandle MH_MAP_IS_EMPTY;
     private static final MethodHandle MH_MAP_CONTAINS_KEY;
@@ -19,23 +19,23 @@ public final class DynObjReflectionHacks {
     private static final MethodHandle MH_MAP_GET_ENTRY;
     private static final MethodHandle MH_ENTRY_GET_KEY;
     private static final MethodHandle MH_ENTRY_GET_NEXT_KEY;
-    private static final MethodHandle MH_SHAPE_IMPL_GET_PROPERTY_MAP;
+    private static final MethodHandle MH_SHAPE_GET_PROPERTY_MAP;
 
     static {
         try {
             var ldr = DynObjReflectionHacks.class.getClassLoader();
             TRIE_PROPERTY_MAP_CLASS = ldr.loadClass("com.oracle.truffle.api.object.TriePropertyMap");
             var linkedMapEntryClass = TRIE_PROPERTY_MAP_CLASS.getDeclaredClasses()[0];
-            SHAPE_IMPL_CLASS = ldr.loadClass("com.oracle.truffle.api.object.ShapeImpl");
+            SHAPE_CLASS = ldr.loadClass("com.oracle.truffle.api.object.Shape");
             MethodHandles.Lookup mapLookup = MethodHandles.privateLookupIn(TRIE_PROPERTY_MAP_CLASS, MethodHandles.lookup());
-            MethodHandles.Lookup shapeLookup = MethodHandles.privateLookupIn(SHAPE_IMPL_CLASS, MethodHandles.lookup());
+            MethodHandles.Lookup shapeLookup = MethodHandles.privateLookupIn(SHAPE_CLASS, MethodHandles.lookup());
             MH_MAP_IS_EMPTY = toMethodHandle(mapLookup, TRIE_PROPERTY_MAP_CLASS.getDeclaredMethod("isEmpty"));
             MH_MAP_CONTAINS_KEY = toMethodHandle(mapLookup, TRIE_PROPERTY_MAP_CLASS.getDeclaredMethod("containsKey", Object.class));
             MH_MAP_HEAD = toMethodHandle(mapLookup, TRIE_PROPERTY_MAP_CLASS.getDeclaredField("head"));
             MH_MAP_GET_ENTRY = toMethodHandle(mapLookup, TRIE_PROPERTY_MAP_CLASS.getDeclaredMethod("getEntry", Object.class));
             MH_ENTRY_GET_KEY = toMethodHandle(mapLookup, linkedMapEntryClass.getDeclaredMethod("getKey"));
             MH_ENTRY_GET_NEXT_KEY = toMethodHandle(mapLookup, linkedMapEntryClass.getDeclaredMethod("getNextKey"));
-            MH_SHAPE_IMPL_GET_PROPERTY_MAP = toMethodHandle(shapeLookup, SHAPE_IMPL_CLASS.getDeclaredMethod("getPropertyMap"));
+            MH_SHAPE_GET_PROPERTY_MAP = toMethodHandle(shapeLookup, SHAPE_CLASS.getDeclaredMethod("getPropertyMap"));
         } catch (ReflectiveOperationException | ArrayIndexOutOfBoundsException e) {
             throw new RuntimeException(e);
         }
@@ -60,12 +60,12 @@ public final class DynObjReflectionHacks {
     @CompilerDirectives.TruffleBoundary
     public static DynObjPropertyAccessor accessor(DynamicObject obj) {
         Object shape = obj.getShape();
-        if (shape == null || !SHAPE_IMPL_CLASS.isAssignableFrom(shape.getClass())) {
+        if (shape == null || !SHAPE_CLASS.isAssignableFrom(shape.getClass())) {
             throw new IllegalStateException("received unknown shape type: " + shape == null ? "null" : shape.getClass().getName());
         }
         final Object map;
         try {
-            map = MH_SHAPE_IMPL_GET_PROPERTY_MAP.invokeExact(shape);
+            map = MH_SHAPE_GET_PROPERTY_MAP.invokeExact(shape);
         } catch (Throwable e) {
             throw new RuntimeException(e);
         }

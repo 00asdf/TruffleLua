@@ -1,7 +1,9 @@
 package at.jku.ssw.lua.stdlib;
 
 import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.*;
+import static at.jku.ssw.lua.utils.BcOpUtils.extractDoubleArg;
+import static at.jku.ssw.lua.utils.BcOpUtils.extractIntegerArg;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
