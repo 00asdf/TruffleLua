@@ -2,7 +2,11 @@ package at.jku.ssw.lua;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.util.function.*;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.apache.commons.rng.core.source64.XoShiRo256StarStar;
 
@@ -10,7 +14,12 @@ import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.library.LibraryFactory;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 
-import at.jku.ssw.lua.stdlib.*;
+import at.jku.ssw.lua.stdlib.LGlobals;
+import at.jku.ssw.lua.stdlib.LMath;
+import at.jku.ssw.lua.stdlib.LOs;
+import at.jku.ssw.lua.stdlib.LPackage;
+import at.jku.ssw.lua.stdlib.LString;
+import at.jku.ssw.lua.stdlib.LTable;
 import at.jku.ssw.lua.types.LuaFunction;
 import at.jku.ssw.lua.types.LuaTable;
 import at.jku.ssw.lua.utils.funcs.QuadFunction;

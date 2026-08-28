@@ -1,17 +1,36 @@
 package at.jku.ssw.lua;
 
 import static at.jku.ssw.lua.types.LuaNil.NIL;
-import static at.jku.ssw.lua.utils.BcOpUtils.*;
+import static at.jku.ssw.lua.utils.BcOpUtils.adjustToOneValue;
+import static at.jku.ssw.lua.utils.BcOpUtils.coerceStringToNumber;
+import static at.jku.ssw.lua.utils.BcOpUtils.isIntCoercible;
+import static at.jku.ssw.lua.utils.BcOpUtils.isTruthy;
+import static at.jku.ssw.lua.utils.BcOpUtils.lError;
+import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
+import static at.jku.ssw.lua.utils.BcOpUtils.possiblyNumCoercibleBinary;
+import static at.jku.ssw.lua.utils.BcOpUtils.resolveMetaBinary;
+import static at.jku.ssw.lua.utils.BcOpUtils.resolveMetaUnary;
+import static at.jku.ssw.lua.utils.BcOpUtils.tryCoerceKey;
+import static at.jku.ssw.lua.utils.BcOpUtils.tryCoerceToNumber;
 import static at.jku.ssw.lua.utils.Singletons.EMPTY_OBJ_ARRAY;
 
 import java.util.Arrays;
-import java.util.function.*;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.RootCallTarget;
-import com.oracle.truffle.api.bytecode.*;
+import com.oracle.truffle.api.bytecode.BytecodeRootNode;
+import com.oracle.truffle.api.bytecode.ConstantOperand;
+import com.oracle.truffle.api.bytecode.GenerateBytecode;
+import com.oracle.truffle.api.bytecode.Operation;
+import com.oracle.truffle.api.bytecode.ShortCircuitOperation;
+import com.oracle.truffle.api.bytecode.Variadic;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -23,7 +42,14 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.object.DynamicObjectLibrary;
 
 import at.jku.ssw.lua.stdlib.LGlobals;
-import at.jku.ssw.lua.types.*;
+import at.jku.ssw.lua.types.LuaError;
+import at.jku.ssw.lua.types.LuaFunction;
+import at.jku.ssw.lua.types.LuaMetaObject;
+import at.jku.ssw.lua.types.LuaNil;
+import at.jku.ssw.lua.types.LuaObjectArrayWrapper;
+import at.jku.ssw.lua.types.LuaOverflowException;
+import at.jku.ssw.lua.types.LuaTable;
+import at.jku.ssw.lua.types.UpvalueBox;
 import at.jku.ssw.lua.utils.BcOpUtils;
 import at.jku.ssw.lua.utils.funcs.QuadFunction;
 import at.jku.ssw.lua.utils.funcs.QuintFunction;
@@ -78,6 +104,11 @@ public abstract class LuaBytecodeRootNode extends RootNode implements BytecodeRo
 
     public boolean hasCaptures() {
         return hasCaptures;
+    }
+
+    @Override
+    public String getName() {
+        return internalName;
     }
 
     @Override

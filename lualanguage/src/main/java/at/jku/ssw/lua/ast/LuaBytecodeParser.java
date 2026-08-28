@@ -21,6 +21,7 @@ import at.jku.ssw.lua.types.LuaError;
 import at.jku.ssw.lua.types.LuaMetaObject;
 import at.jku.ssw.lua.types.UpvalueBox;
 import at.jku.ssw.lua.utils.Tuple;
+import com.oracle.truffle.api.source.Source;
 
 public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.Builder> {
 
@@ -28,12 +29,14 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
     private final String sourceName;
     private final String sourceCode;
     private final Object _ENV;
+    private final Source source;
 
     public LuaBytecodeParser(LuaLanguage lang, String sourceName, String sourceCode, Object env) {
         this.lang = lang;
         this.sourceName = sourceName;
         this.sourceCode = sourceCode;
         _ENV = env;
+        source = Source.newBuilder(LuaLanguage.ID, sourceCode, sourceName).build();
     }
 
     @Override
@@ -52,6 +55,9 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
         @Override
         public void visitFunctionDef(FunctionDefNode functionDefNode) {
+            if (functionDefNode.isChunk()) {
+                b.beginSource(source);
+            }
             b.beginRoot();
             rootContext.push(new RootContext());
             if (functionDefNode.isChunk()) {
@@ -88,9 +94,9 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             b.emitLoadConstant(NIL);
             b.endReturn();
             rootContext.pop();
-            String internalFuncName = "%s %s".formatted(sourceName, functionDefNode.pos().sourcePos());
+            String internalFuncName = "Defined at %s%s".formatted(sourceName, functionDefNode.pos().compactPos());
             LuaBytecodeRootNode lFunc = b.endRoot().setConstants(functionDefNode.captures().length > 0,
-                            functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, "__generated.by.parser__ - " + internalFuncName);
+                            functionDefNode.accessors().length, functionDefNode.hasVararg(), _ENV, internalFuncName);
             if (!functionDefNode.isChunk()) {
                 // if this is not the root function, we create a closure and put it on the operand
                 // stack
@@ -111,6 +117,8 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                     }
                 }
                 b.endCreateClosure();
+            } else {
+                b.endSource();
             }
         }
 
@@ -424,12 +432,14 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
 
         @Override
         public void visitFunctionCall(FunctionCallNode functionCallNode) {
+            b.beginSourceSection(functionCallNode.pos().line(), functionCallNode.pos().col(), functionCallNode.pos().line(), functionCallNode.pos().col());
             b.beginFunctionCall(functionCallNode.pos().sourcePos());
             functionCallNode.callable().accept(this);
             for (var param : functionCallNode.parameters()) {
                 param.accept(this);
             }
             b.endFunctionCall();
+            b.endSourceSection();
         }
 
         @Override
@@ -471,6 +481,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
             b.endIfThen();
 
             // do the call
+            b.beginSourceSection(oopCallNode.pos().line(), oopCallNode.pos().col(), oopCallNode.pos().line(), oopCallNode.pos().col());
             b.beginFunctionCall(oopCallNode.pos().sourcePos());
             b.emitLoadLocal(callableLocal);
             // push 'self'
@@ -480,6 +491,7 @@ public class LuaBytecodeParser implements BytecodeParser<LuaBytecodeRootNodeGen.
                 param.accept(this);
             }
             b.endFunctionCall();
+            b.endSourceSection();
             b.endBlock();
         }
 
