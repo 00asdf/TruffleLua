@@ -6,15 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
 
-import com.oracle.truffle.api.TruffleStackTrace;
-
-import at.jku.ssw.lua.LuaBytecodeRootNode;
 import at.jku.ssw.lua.LuaLanguage;
 import at.jku.ssw.lua.parsing.LuaLexer;
 import at.jku.ssw.lua.stdlib.LGlobals;
@@ -199,9 +195,7 @@ public class Main {
                         if (actualException instanceof LuaError error) {
                             // TODO conform to -W
                             // TODO prettify stacktrace
-                            System.err.println("LuaError: %s\n%s".formatted(
-                                            LGlobals.tostring(error.msg),
-                                            semiNiceTruffleStackFormat(error)));
+                            System.err.println("LuaError: " + LGlobals.tostring(error.msg));
                             System.exit(1);
                         } else if (actualException instanceof LuaExitException exit) {
                             // this is a normal exit, we quit executing
@@ -224,7 +218,6 @@ public class Main {
             throw new RuntimeException(e);
         } catch (Throwable e) {
             System.out.println("SOMETHING HAS GONE THOROUGHLY WRONG!");
-            System.err.println(semiNiceTruffleStackFormat(e));
             try {
                 Thread.sleep(100);
             } catch (InterruptedException ex) {
@@ -252,10 +245,5 @@ public class Main {
             asFile = System.getenv("LUA_INIT");
         }
         return "@filename".equals(asFile);
-    }
-
-    public static String semiNiceTruffleStackFormat(Throwable error) {
-        return TruffleStackTrace.getStackTrace(error).stream().filter(e -> e.getTarget().getRootNode() instanceof LuaBytecodeRootNode).map(
-                        e -> ((LuaBytecodeRootNode) e.getTarget().getRootNode()).getInternalName() + (PRINT_NODE_IN_STACKTRACE ? " := " + e : "")).collect(Collectors.joining("\n"));
     }
 }

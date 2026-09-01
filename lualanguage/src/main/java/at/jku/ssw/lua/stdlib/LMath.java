@@ -7,8 +7,7 @@ import static at.jku.ssw.lua.utils.BcOpUtils.luaTypeOf;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-
-import org.apache.commons.rng.core.source64.XoShiRo256StarStar;
+import java.util.Random;
 
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
@@ -57,7 +56,7 @@ public class LMath {
 
     public static final double pi = Math.PI;
 
-    public static LuaFunction random_(LuaLanguage lang, XoShiRo256StarStar rand) {
+    public static LuaFunction random_(LuaLanguage lang, Random rand) {
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -103,7 +102,7 @@ public class LMath {
         }).getNode(0).wrapNoCaptures();
     }
 
-    public static LuaFunction randomseed_(LuaLanguage lang, XoShiRo256StarStar rand) {
+    public static LuaFunction randomseed_(LuaLanguage lang, Random rand) {
         return LuaBytecodeRootNodeGen.create(lang, BytecodeConfig.DEFAULT, b -> {
             b.beginRoot();
             b.beginReturn();
@@ -114,12 +113,12 @@ public class LMath {
                 final long x = extractIntegerArg(px, 0, 1, "randomseed");
                 final long y = extractIntegerArg(py, 0, 2, "randomseed");
                 if (px != NIL) {
-                    rand.restoreState(new XoShiRo256StarStar(x, y, 0, 0).saveState());
+                    rand.setSeed(y * 31 + x);
                 } else {
                     try {
                         // strong initialization of the random number generator
                         var rng = SecureRandom.getInstanceStrong();
-                        rand.restoreState(new XoShiRo256StarStar(rng.nextLong(), rng.nextLong(), rng.nextLong(), rng.nextLong()).saveState());
+                        rand.setSeed(rng.nextLong());
                     } catch (NoSuchAlgorithmException e) {
                         throw new RuntimeException(e);
                     }

@@ -2,13 +2,12 @@ package at.jku.ssw.lua;
 
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.Random;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-
-import org.apache.commons.rng.core.source64.XoShiRo256StarStar;
 
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.library.LibraryFactory;
@@ -131,10 +130,10 @@ public class LuaEnvFactory {
 
     private LuaTable createMath() {
         // PRNG local to the current math table
-        XoShiRo256StarStar prng;
+        Random prng;
         try {
             var secureRandom = SecureRandom.getInstanceStrong();
-            prng = new XoShiRo256StarStar(secureRandom.nextLong(), secureRandom.nextLong(), secureRandom.nextLong(), secureRandom.nextLong());
+            prng = new Random(secureRandom.nextLong());
         } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException(e);
         }
